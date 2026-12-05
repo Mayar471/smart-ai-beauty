@@ -5,6 +5,7 @@ import { validateImageRequest } from '../adapters/images.mjs';
 import { recommendationContext } from '../adapters/suggestions.mjs';
 import { bodyFeatures, stylingBrief, validateFeatures } from '../public/appearance-features.js';
 import { hijabStyles, hijabColors, hairColors, defaultLook } from '../public/options.js';
+import { saveProfilePhotos, saveProfileFeatures } from './profile-fixture.mjs';
 
 const pixel =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=';
@@ -170,6 +171,8 @@ test('hijab onboarding, partial profile updates, hijab looks and clean-up of del
   });
   try {
     const { cookie, user } = await app.register('hijab@example.test', { hijab: true });
+    const post = (route, body) => app.post(route, body, cookie);
+    await saveProfileFeatures(post, await saveProfilePhotos(post));
     assert.equal(user.profile.hijabStyle, 'hijab');
     assert.equal(user.profile.modesty, 'modest');
     assert.equal(

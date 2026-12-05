@@ -9,7 +9,7 @@ import { Accounts } from './adapters/accounts.mjs';
 import { AppError } from './adapters/errors.mjs';
 import { RateLimiter } from './adapters/limits.mjs';
 import { isJpeg } from './adapters/png.mjs';
-import { Workspace } from './adapters/workspace.mjs';
+import { Workspace, sameRecommendationContext } from './adapters/workspace.mjs';
 import { loadCatalog } from './adapters/catalog.mjs';
 import { beautyChat } from './adapters/chat.mjs';
 import { recommend, provider } from './adapters/suggestions.mjs';
@@ -29,6 +29,7 @@ const mimeTypes = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
@@ -86,12 +87,14 @@ export function createServer({
   const db = accounts.db;
   db.exec(`
     CREATE TABLE IF NOT EXISTS generated_images(
-      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, event_id TEXT, mode TEXT NOT NULL, image BLOB NOT NULL, created TEXT NOT NULL);
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, event_id TEXT, mode TEXT NOT NULL, image BLOB NOT NULL, created TEXT NOT NULL, before_image BLOB);
     CREATE INDEX IF NOT EXISTS generated_images_user_idx ON generated_images(user_id, created);
     CREATE TABLE IF NOT EXISTS chat_messages(
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, created TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS chat_user_idx ON chat_messages(user_id, id);
   `);
+  if (!db.prepare('PRAGMA table_info(generated_images)').all().some((column) => column.name === 'before_image'))
+    db.exec('ALTER TABLE generated_images ADD COLUMN before_image BLOB');
   const workspace = new Workspace(db);
   const quota = new RateLimiter();
   const chatBusy = new Set();
@@ -100,6 +103,12 @@ export function createServer({
 
   const profileOf = (user) => JSON.parse(user.profile);
   const analysisOf = (user) => JSON.parse(user.analysis || '{}');
+  const analysisForRecommendation = (user) => {
+    const analysis = analysisOf(user);
+    if (!user.face || !user.body || !analysis.features)
+      throw new AppError(409, 'أكملي تحليل صورتَي الوجه والجسم في «حسابي» لاقتراح إطلالتك.');
+    return analysis;
+  };
   const catalogFor = async (user) => [...workspace.listWardrobe(user), ...(await loadCatalog())];
 
   // ---------------------------------------------------------------- routes
@@ -218,6 +227,10 @@ export function createServer({
   });
 
   const eventPath = (suffix = '') => new RegExp(`^/api/events/([a-f0-9-]{36})${suffix}$`);
+  const ensureEventContext = (user, event) => {
+    if (!sameRecommendationContext(event, workspace.event(user, event.id)))
+      throw new AppError(409, 'تغيّرت تفاصيل المناسبة. أعيدي الطلب للسياق الجديد.');
+  };
 
   route('GET', eventPath(), ({ req, params }) => ({
     event: workspace.event(accounts.require(req), params[0]),
@@ -245,14 +258,15 @@ export function createServer({
   route('POST', eventPath('/weather'), async ({ req, params }) => {
     const user = accounts.require(req);
     const event = workspace.event(user, params[0]);
-    return {
-      event: workspace.patch(user, params[0], { weather: await weatherReader(event.location, event.date) }),
-    };
+    const weather = await weatherReader(event.location, event.date);
+    ensureEventContext(user, event);
+    return { event: workspace.patch(user, event.id, { weather }) };
   });
 
   route('POST', eventPath('/recommend'), async ({ req, params }) => {
     const user = accounts.require(req);
     const event = workspace.event(user, params[0]);
+    const analysis = analysisForRecommendation(user);
     const profile = profileOf(user);
     const modest = prefersModest(profile);
     // Personal garments are always allowed: the user knows her own wardrobe better than a tag does.
@@ -273,28 +287,32 @@ export function createServer({
       'وصلتِ إلى حد الاقتراحات لهذه الساعة. حاولي لاحقاً.',
     );
 
-    const weather = await weatherReader(event.location, event.date);
-    workspace.patch(user, params[0], { weather });
+    let result;
     try {
-      const result = await recommender({
+      const weather = await weatherReader(event.location, event.date);
+      ensureEventContext(user, event);
+      workspace.patch(user, event.id, { weather });
+      result = await recommender({
         occasion: event.type,
         preference: event.preference,
         profile: { ...profile, ...(event.style ? { style: event.style } : {}) },
-        analysis: analysisOf(user),
+        analysis,
         catalog,
         event: { type: event.type, date: event.date, location: event.location.name, setting: event.setting },
         weather,
       });
-      return {
-        event: workspace.patch(user, params[0], {
-          advice: result.text,
-          recommendations: result.recommendations,
-        }),
-      };
     } catch (e) {
       quota.refund(quotaKey);
+      if (e instanceof AppError) throw e;
       throw new AppError(503, e.message);
     }
+    ensureEventContext(user, event);
+    return {
+      event: workspace.patch(user, event.id, {
+        advice: result.text,
+        recommendations: result.recommendations,
+      }),
+    };
   });
 
   // Free-text suggestions (used by the local Gemma/Ollama provider) --------------
@@ -309,6 +327,7 @@ export function createServer({
       input.preference.length > 1000
     )
       throw new AppError(400, 'تحققي من المناسبة والتفضيلات.');
+    const analysis = analysisForRecommendation(user);
     const quotaKey = 'recommend:' + user.id;
     quota.take(
       quotaKey,
@@ -321,7 +340,7 @@ export function createServer({
         occasion: input.occasion,
         preference: input.preference,
         profile: profileOf(user),
-        analysis: analysisOf(user),
+        analysis,
         catalog: await catalogFor(user),
       });
     } catch (e) {
@@ -420,7 +439,7 @@ export function createServer({
     const profile = profileOf(user);
     input.hijab = wearsHijab(profile);
     input.modest = prefersModest(profile);
-    validateImageRequest(input);
+    const { images } = validateImageRequest(input);
 
     if (imageBusy.has(user.id))
       throw new AppError(429, 'لديك صورة قيد التوليد. انتظري انتهاءها ثم حاولي مجدداً.');
@@ -432,16 +451,20 @@ export function createServer({
     imageBusy.add(user.id);
     try {
       const bytes = await imageRunner(input);
+      if (input.eventId) workspace.event(user, input.eventId);
       const id = randomUUID();
-      db.prepare('INSERT INTO generated_images VALUES(?,?,?,?,?,?)').run(
+      db.prepare(
+        'INSERT INTO generated_images (id,user_id,event_id,mode,image,created,before_image) VALUES(?,?,?,?,?,?,?)',
+      ).run(
         id,
         user.id,
         input.eventId || null,
         input.mode,
         bytes,
         new Date().toISOString(),
+        images[0],
       );
-      return { status: 201, id, url: '/api/images/' + id, provider: 'cloudflare' };
+      return { status: 201, id, url: '/api/images/' + id, beforeUrl: `/api/images/${id}/before`, provider: 'cloudflare' };
     } catch (e) {
       quota.refund(quotaKey);
       throw e;
@@ -454,11 +477,28 @@ export function createServer({
     const user = accounts.require(req);
     const eventId = url.searchParams.get('eventId');
     if (eventId) workspace.event(user, eventId);
-    const columns = 'SELECT id,event_id AS eventId,mode,created FROM generated_images WHERE user_id=?';
+    const columns =
+      'SELECT id,event_id AS eventId,mode,created,before_image IS NOT NULL AS hasBefore FROM generated_images WHERE user_id=?';
     const rows = eventId
       ? db.prepare(`${columns} AND event_id=? ORDER BY created DESC LIMIT 30`).all(user.id, eventId)
       : db.prepare(`${columns} ORDER BY created DESC LIMIT 30`).all(user.id);
-    return { images: rows.map((image) => ({ ...image, url: '/api/images/' + image.id })) };
+    return {
+      images: rows.map(({ hasBefore, ...image }) => ({
+        ...image,
+        url: '/api/images/' + image.id,
+        beforeUrl: hasBefore ? `/api/images/${image.id}/before` : null,
+      })),
+    };
+  });
+
+  route('GET', /^\/api\/images\/([a-f0-9-]{36})\/before$/, ({ req, res, params }) => {
+    const user = accounts.require(req);
+    const row = db
+      .prepare('SELECT before_image FROM generated_images WHERE id=? AND user_id=?')
+      .get(params[0], user.id);
+    if (!row?.before_image) throw new AppError(404, 'الصورة المرجعية غير موجودة.');
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end(Buffer.from(row.before_image));
   });
 
   route('GET', /^\/api\/images\/([a-f0-9-]{36})$/, ({ req, res, params }) => {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createServer } from '../server.mjs';
+import { saveProfilePhotos, saveProfileFeatures } from './profile-fixture.mjs';
 
 const listen = (s) =>
   new Promise((resolve) => s.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${s.address().port}`)));
@@ -47,7 +48,12 @@ test('local server and honest disconnected recommendations', async () => {
     assert.equal((await post('{')).status, 400);
     assert.equal((await post('{}')).status, 400);
     assert.equal((await post('x'.repeat(9000))).status, 413);
-    const result = await post(JSON.stringify({ occasion: 'سهرة', preference: 'بسيط' }));
+    const input = JSON.stringify({ occasion: 'سهرة', preference: 'بسيط' });
+    assert.equal((await post(input)).status, 409);
+    const update = (route, data) =>
+      fetch(base + route, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(data) });
+    await saveProfileFeatures(update, await saveProfilePhotos(update));
+    const result = await post(input);
     assert.equal(result.status, 503);
     assert.match((await result.json()).error, /غير موصولة/);
   } finally {
@@ -100,6 +106,9 @@ test('Gemma adapter sends preferences and returns upstream text; errors remain e
     base = await listen(server);
   try {
     const cookie = await signIn(base);
+    const update = (route, data) =>
+      fetch(base + route, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(data) });
+    await saveProfileFeatures(update, await saveProfilePhotos(update));
     const run = () =>
       fetch(base + '/api/suggestions', {
         method: 'POST',
@@ -112,6 +121,8 @@ test('Gemma adapter sends preferences and returns upstream text; errors remain e
     assert.equal(payload.model, 'test-gemma3');
     assert.equal(payload.stream, false);
     assert.equal(JSON.stringify(payload).includes('images'), false);
+    assert.match(payload.messages[1].content, /"faceShape":"oval"/);
+    assert.match(payload.messages[1].content, /"bodyBalance":"balanced"/);
     fail = true;
     result = await run();
     assert.equal(result.status, 503);

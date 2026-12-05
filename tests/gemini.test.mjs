@@ -42,6 +42,7 @@ test('Gemini contract excludes photos and secrets from prompt; quota remains exp
     const context = JSON.parse(JSON.parse(seen.options.body).contents[0].parts[0].text);
     assert.equal(context.weather.rainProbability, 60);
     assert.equal(context.event.location, 'دمشق');
+    assert.ok(context.practicalGuidance.some((tip) => tip.includes('المطر محتمل')));
     assert.equal(context.profile.userProvidedMeasurementsCm.waistCm, 72);
     await assert.rejects(
       suggest(input, { fetchImpl: async () => ({ ok: false, status: 429 }) }),

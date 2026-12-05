@@ -43,8 +43,12 @@ test('accounts persist both private photos, isolate accounts, reject invalid aut
       (await post('/api/photos', { face: pixel, body: pixel }, cookie, 'https://external.example')).status,
       403,
     );
-    response = await post('/api/photos', { face: pixel, body: pixel }, cookie);
-    assert.equal(response.status, 200);
+    const uploads = await Promise.all([
+      post('/api/photos', { face: pixel, body: pixel }, cookie),
+      post('/api/photos', { face: pixel, body: pixel }, cookie),
+    ]);
+    assert.deepEqual(uploads.map((upload) => upload.status).sort(), [200, 409]);
+    response = uploads.find((upload) => upload.ok);
     result = await response.json();
     assert.equal(result.user.hasFace, true);
     assert.equal(result.user.hasBody, true);
@@ -114,8 +118,10 @@ test('accounts persist both private photos, isolate accounts, reject invalid aut
     assert.equal(restored.user.hasBody, true);
     assert.equal(restored.user.profile.style, 'بسيط');
     assert.equal(restored.user.analysis.fullBodyVisible, true);
-    response = await post('/api/photos', { face: pixel, body: pixel }, restoredCookie);
-    assert.deepEqual((await response.json()).user.analysis, {});
+    assert.equal((await post('/api/photos', { face: pixel, body: pixel }, restoredCookie)).status, 409);
+    const afterRetry = await (await fetch(base + '/api/me', { headers: { Cookie: restoredCookie } })).json();
+    assert.equal(afterRetry.user.photoRevision, revision);
+    assert.deepEqual(afterRetry.user.analysis, restored.user.analysis);
     // A database dump must not contain the plaintext password.
     const file = await readFile(database);
     assert.equal(file.includes(Buffer.from(account.password)), false);

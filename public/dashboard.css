@@ -11,12 +11,12 @@
 .dash-heading h1 {
   font-size: 30px;
   font-weight: normal;
-  color: #753750;
+  color: var(--accent);
   margin: 12px 0;
 }
 .dash-heading p {
   color: #937b86;
-  font-size: 12px;
+  font-size: .9375rem;
   line-height: 1.9;
 }
 .dash-stats {
@@ -26,9 +26,9 @@
   margin: 20px 0 36px;
 }
 .dash-stats article {
-  border: 1px solid #eadfe1;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fffdfb;
+  background: var(--surface-soft);
   padding: 24px;
   display: flex;
   gap: 15px;
@@ -40,7 +40,7 @@
 }
 .dash-stats span,
 .dash-stats button {
-  font-size: 12px;
+  font-size: .9375rem;
   color: #866c79;
 }
 .dash-stats button {
@@ -63,8 +63,8 @@
   gap: 20px;
 }
 .event-card {
-  background: #fffdfb;
-  border: 1px solid #eadfe1;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   border-radius: 14px;
   padding: 24px;
 }
@@ -74,7 +74,7 @@
   margin: 20px 0 12px;
 }
 .event-card p {
-  font-size: 12px;
+  font-size: .9375rem;
   line-height: 1.8;
   color: #8b7580;
 }
@@ -92,10 +92,10 @@
   color: #85445f;
   padding: 7px 14px;
   border-radius: 30px;
-  font-size: 11px;
+  font-size: .875rem;
 }
 .empty-state {
-  background: #f7eff1;
+  background: var(--surface-soft);
   border: 1px dashed #d8b5c5;
   border-radius: 12px;
   padding: 40px;
@@ -105,7 +105,7 @@
 }
 .empty-state h3 {
   font-weight: normal;
-  color: #753750;
+  color: var(--accent);
 }
 .event-form,
 .wardrobe-form {
@@ -117,8 +117,8 @@
 .wardrobe-form label {
   display: grid;
   gap: 8px;
-  color: #866576;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: .9375rem;
   margin-bottom: 20px;
 }
 .event-form input,
@@ -140,7 +140,7 @@
 }
 .form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 22px;
 }
 .weather-card {
@@ -149,7 +149,7 @@
   color: #6f785b;
   padding: 18px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: .9375rem;
   line-height: 1.9;
   margin: 18px 0 8px;
 }
@@ -158,31 +158,19 @@
   color: #97818d;
   line-height: 1.8;
   margin-bottom: 26px;
-  font-size: 10px;
+  font-size: .8125rem;
 }
 .weather-credit a {
-  color: #8c3e60;
+  color: var(--accent);
 }
-.location-results {
-  display: grid;
-  gap: 6px;
-}
-.location-option {
-  border: 1px solid #e0cdd6;
-  background: #fbf5f7;
-  border-radius: 7px;
-  text-align: right;
-  padding: 12px;
-  color: #753750;
-}
-.location-option:hover {
-  background: #eedce4;
+#location-choice {
+  margin-top: 0;
 }
 #location-status,
 #event-error,
 #wardrobe-error {
-  font-size: 12px;
-  color: #995578;
+  font-size: .9375rem;
+  color: var(--muted);
   line-height: 1.8;
 }
 .wardrobe-form fieldset {
@@ -192,8 +180,8 @@
   padding: 18px;
 }
 .wardrobe-form legend {
-  font-size: 12px;
-  color: #866576;
+  font-size: .9375rem;
+  color: var(--muted);
 }
 .occasion-tags {
   display: flex;
@@ -210,50 +198,48 @@
   width: auto;
 }
 .form-help {
-  font-size: 11px;
+  font-size: .875rem;
   color: #9a8590;
   line-height: 1.9;
 }
 .wardrobe-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: clamp(12px, 2vw, 24px);
 }
 .wardrobe-card {
-  border: 1px solid #eadfe1;
-  background: #fffdfb;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
   border-radius: 12px;
   padding: 16px;
 }
 .wardrobe-card > img {
+  display: block;
   width: 100%;
-  height: 220px;
+  height: auto;
+  aspect-ratio: 1;
   object-fit: contain;
-  background: #f6edef;
+  background: var(--surface-soft);
   border-radius: 8px;
+  padding: 8px;
 }
 .wardrobe-card h3 {
-  font-size: 14px;
+  font-size: 1.0625rem;
   font-weight: normal;
 }
 .wardrobe-card p,
 .wardrobe-card small {
-  color: #967b89;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: .875rem;
   line-height: 1.8;
 }
-#wardrobe-preview {
-  width: 100%;
-  height: 200px;
-  object-fit: contain;
-  background: #f6edef;
-}
+
 .occasion-banner {
   display: flex;
   justify-content: space-between;
   gap: 24px;
   background: #f3e8ed;
-  border: 1px solid #e0ccd6;
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 24px;
   margin: 28px 0 20px;
@@ -264,9 +250,18 @@
 }
 .occasion-banner p,
 .occasion-banner small {
-  font-size: 11px;
+  font-size: .875rem;
   line-height: 1.8;
-  color: #8e7181;
+  color: var(--muted);
+}
+.occasion-guidance {
+  color: var(--accent-dark);
+  font-size: .9375rem;
+  margin-block: 14px 0;
+  padding-inline-start: 1.35rem;
+}
+.occasion-guidance li + li {
+  margin-top: 5px;
 }
 .occasion-actions {
   display: flex;
@@ -281,39 +276,43 @@
 }
 .advice-text {
   white-space: pre-wrap;
-  font-size: 12px;
+  font-size: .9375rem;
   line-height: 2;
-  background: #fffdfb;
-  border: 1px solid #eadfe1;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   padding: 20px;
   border-radius: 10px;
 }
 .outfit-suggestions {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: clamp(12px, 2vw, 20px);
   margin: 18px 0;
 }
 .outfit-suggestions article {
-  flex: 0 0 170px;
+  min-width: 0;
   padding: 12px;
   border: 1px solid #e8d8e0;
   border-radius: 9px;
   background: white;
 }
 .outfit-suggestions img {
+  display: block;
   width: 100%;
-  height: 130px;
+  aspect-ratio: 1;
+  border-radius: 7px;
+  background: var(--surface-soft);
+  padding: 7px;
   object-fit: contain;
 }
 .outfit-suggestions b {
   display: block;
-  font-size: 12px;
+  font-size: .9375rem;
   margin: 10px 0;
 }
 .outfit-suggestions p {
-  font-size: 11px;
-  color: #987c8a;
+  font-size: .875rem;
+  color: var(--muted);
   line-height: 1.8;
 }
 #event-advice {
@@ -374,9 +373,6 @@
   .wardrobe-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .wardrobe-card > img {
-    height: 150px;
-  }
   .event-card {
     padding: 20px;
   }
@@ -401,36 +397,36 @@
 .feature-status {
   padding: 20px;
   margin: 18px 0 26px;
-  border: 1px solid #d7a7bc;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f4e6ed;
+  background: var(--tint);
   line-height: 1.9;
 }
 .feature-status strong {
   display: block;
-  color: #7e3657;
-  font-size: 15px;
+  color: var(--accent);
+  font-size: 1.125rem;
 }
 .feature-status p,
 .reference-export p {
-  font-size: 12px;
+  font-size: .9375rem;
   line-height: 1.9;
-  color: #896b7b;
+  color: var(--muted);
 }
 .subheading {
-  font-size: 14px;
+  font-size: 1.0625rem;
   font-weight: normal;
   margin: 24px 0 18px;
-  color: #7e3657;
+  color: var(--accent);
 }
 .reference-export {
-  border: 1px solid #e2ced8;
+  border: 1px solid var(--line);
   border-radius: 9px;
   padding: 18px;
   margin-top: 24px;
 }
 .reference-export summary {
   cursor: pointer;
-  color: #7e3657;
-  font-size: 12px;
+  color: var(--accent);
+  font-size: .9375rem;
 }

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from '../server.mjs';
+import { saveProfilePhotos, saveProfileFeatures } from './profile-fixture.mjs';
 const pixel =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=';
 test('occasions and wardrobe persist privately; recommendation uses stored occasion, weather and allowed wardrobe', async () => {
@@ -86,8 +87,15 @@ test('occasions and wardrobe persist privately; recommendation uses stored occas
     const event = (await created.json()).event;
     assert.equal((await get('/api/events/' + event.id, otherCookie)).status, 404);
     assert.equal((await post('/api/events/' + event.id + '/recommend', {}, otherCookie)).status, 404);
+    const ownPost = (route, body) => post(route, body, cookie);
+    const recommendRoute = '/api/events/' + event.id + '/recommend';
+    assert.equal((await ownPost(recommendRoute, {})).status, 409);
+    const revision = await saveProfilePhotos(ownPost);
+    assert.equal((await ownPost(recommendRoute, {})).status, 409);
+    assert.equal(seen, undefined);
+    await saveProfileFeatures(ownPost, revision);
     const recommended = await post(
-      '/api/events/' + event.id + '/recommend',
+      recommendRoute,
       { weather: { min: 100 }, source: 'catalog' },
       cookie,
     );
@@ -96,6 +104,8 @@ test('occasions and wardrobe persist privately; recommendation uses stored occas
     assert.equal(seen.event.location, 'دمشق');
     assert.equal(seen.profile.waistCm, 72);
     assert.equal(seen.profile.style, 'كلاسيكي');
+    assert.equal(seen.analysis.features.face.shape, 'oval');
+    assert.equal(seen.analysis.features.body.vertical, 'long-legs');
     assert.deepEqual(
       seen.catalog.map((c) => c.id),
       [item.id],
@@ -128,8 +138,73 @@ test('occasions and wardrobe persist privately; recommendation uses stored occas
     assert.deepEqual(restored.look, { ...look, hijabWrap: 'classic', hijabColor: 'بيج' });
     assert.equal((await get('/api/events/' + event.id, sessionCookie)).status, 200);
     assert.equal((await (await get('/api/wardrobe', restoredCookie)).json()).items.length, 1);
+    const next = await (await post('/api/events', { ...input, type: 'سهرة' }, restoredCookie)).json();
+    assert.equal((await post('/api/events/' + next.event.id + '/recommend', {}, restoredCookie)).status, 200);
+    assert.equal(seen.analysis.features.face.shape, 'oval');
+    assert.equal(seen.analysis.features.body.balance, 'balanced');
   } finally {
     await close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a recommendation in progress cannot overwrite advice after an occasion edit', async () => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const server = createServer({
+    database: ':memory:',
+    weatherReader: async (_location, date) => ({ status: 'outside-range', date }),
+    recommender: async ({ profile }) => {
+      started.resolve();
+      await release.promise;
+      return { text: profile.style, recommendations: [] };
+    },
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  const post = (route, body) => fetch(base + route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify(body),
+  });
+  try {
+    const registration = await post('/api/register', {
+      name: 'اختبار', email: 'outdated@example.test', password: 'Test-workflow-123',
+    });
+    assert.equal(registration.status, 200);
+    cookie = registration.headers.get('set-cookie').split(';')[0];
+    await saveProfileFeatures(post, await saveProfilePhotos(post));
+    const input = {
+      type: 'مقابلة عمل',
+      date: '2026-12-10',
+      location: { name: 'دمشق', latitude: 33.5, longitude: 36.3 },
+      setting: 'outdoor',
+      source: 'catalog',
+      style: 'رسمي',
+      preference: '',
+    };
+    const created = await post('/api/events', input);
+    assert.equal(created.status, 201);
+    const { event } = await created.json();
+    const route = '/api/events/' + event.id;
+    const pending = post(route + '/recommend', {});
+    await Promise.race([
+      started.promise,
+      pending.then((response) => assert.fail(`Recommendation finished before the edit: ${response.status}`)),
+    ]);
+    const edited = await post(route, { ...input, style: 'بسيط' });
+    assert.equal(edited.status, 200);
+    release.resolve();
+    assert.equal((await pending).status, 409);
+    const response = await fetch(base + route, { headers: { Cookie: cookie } });
+    const saved = (await response.json()).event;
+    assert.equal(saved.style, 'بسيط');
+    assert.equal(saved.advice, '');
+    const updated = await post(route + '/recommend', {});
+    assert.equal((await updated.json()).event.advice, 'بسيط');
+  } finally {
+    release.resolve();
+    await new Promise((resolve) => server.close(resolve));
   }
 });

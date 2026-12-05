@@ -1,16 +1,17 @@
 // Dashboard module: occasions list, occasion form, wardrobe, and the occasion banner above the look editor.
 import { occasionTypes, garmentCategories, wearsHijab } from './options.js';
-import { $, $$, esc, api, notify, fileToPngDataUrl } from './ui.js';
+import { occasionGuidance } from './occasion-context.js';
+import { $, $$, esc, api, notify, prepareImageUpload, imageUploadCard, showImageUpload, bindImageUpload } from './ui.js';
 
 let user = null;
 let sessionReady = false;
 let events = [];
 let items = [];
 let active = null; // the occasion open in the editor
-let page = 'dashboard'; // dashboard | wardrobe | event | editor
+let page = 'loading'; // loading | landing | dashboard | wardrobe | event | editor | profile
 let refreshEpoch = 0;
 let formSerial = 0;
-let recommending = false;
+let recommendationRequest = null;
 
 // Auto-save of the look being edited.
 let currentLook = null;
@@ -48,16 +49,31 @@ function countdown(date) {
 function weatherText(weather) {
   if (weather?.status !== 'available') return esc(weather?.message || 'لم يتم جلب الطقس بعد.');
   const rain = weather.rainProbability == null ? 'غير متاح' : esc(weather.rainProbability) + '%';
-  return `الحرارة <bdi dir="ltr">${esc(Math.round(weather.min))}–${esc(Math.round(weather.max))}°C</bdi> · احتمال المطر <bdi>${rain}</bdi> · الرياح <bdi>${esc(weather.wind == null ? 'غير متاحة' : Math.round(weather.wind))}</bdi> كم/س`;
+  const wind = weather.wind == null ? 'غير متاحة' : `<bdi>${esc(Math.round(weather.wind))}</bdi> كم/س`;
+  return `الحرارة <bdi dir="ltr">${esc(Math.round(weather.min))}–${esc(Math.round(weather.max))}°C</bdi> · احتمال المطر <bdi>${rain}</bdi> · الرياح ${wind}`;
 }
 
 function show(mode) {
   page = mode;
-  host.hidden = mode === 'editor';
+  const guest = mode === 'landing' || mode === 'loading';
+  const profilePage = mode === 'profile';
+  const editor = mode === 'editor';
+  const workspace = $('.workspace');
+  document.body.classList.toggle('guest', guest);
+  $('#landing').hidden = mode !== 'landing';
+  $('#session-loading').hidden = mode !== 'loading';
+  $('.sidebar').hidden = guest;
+  $('.studio-top').hidden = guest;
+  $('.studio-footer').hidden = guest;
+  host.hidden = guest || editor || profilePage;
   $('.intro').hidden = true;
-  $('#steps').hidden = mode !== 'editor';
-  $('.workspace').hidden = mode !== 'editor';
-  banner.hidden = mode !== 'editor' || !active;
+  $('#steps').hidden = !editor;
+  workspace.hidden = !editor && !profilePage;
+  workspace.classList.toggle('account-workspace', profilePage);
+  $('.section-top', workspace).hidden = profilePage;
+  $('.actions', workspace).hidden = profilePage;
+  $('.summary', workspace).hidden = profilePage;
+  banner.hidden = !editor || !active;
   $('.breadcrumb').textContent =
     mode === 'dashboard'
       ? 'لوحة التحكم'
@@ -67,22 +83,36 @@ function show(mode) {
           ? 'إنشاء / تعديل مناسبة'
           : active
             ? `مناسباتي / ${active.type}`
-            : 'ملفي وصوري';
+            : 'حسابي';
   const activeNav =
     mode === 'wardrobe'
       ? '#wardrobe-nav'
       : mode === 'event'
         ? '#new-look'
-        : mode === 'editor' && !active
+        : profilePage
           ? '#photos-nav'
           : '#home';
-  $$('nav .nav').forEach((button) => button.classList.toggle('active', button.matches(activeNav)));
-  window.scrollTo({ top: 0 });
+  $$('.sidebar .nav').forEach((button) => {
+    const current = button.matches(activeNav);
+    button.classList.toggle('active', current);
+    if (current) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function needAccount() {
   if (user) return true;
   window.dispatchEvent(new CustomEvent('sab-open-account'));
+  return false;
+}
+
+const profileReady = () => user?.hasFace && user?.hasBody && !!user.analysis?.features;
+
+function needLookProfile() {
+  if (!needAccount()) return false;
+  if (profileReady()) return true;
+  photos();
   return false;
 }
 
@@ -134,39 +164,38 @@ function eventCard(event) {
 }
 
 function dashboard() {
+  if (!sessionReady) return show('loading');
+  if (!user) return show('landing');
   show('dashboard');
   const owned = items.filter((item) => item.source === 'wardrobe').length;
-  const profileReady = user?.hasFace && user?.hasBody;
-  const body = !sessionReady
-    ? '<div class="empty-state"><span class="spinner"></span><p>نحضّر مساحتك…</p></div>'
-    : !user
-      ? '<div class="empty-state"><h3>مساحتك تبدأ بحسابك</h3><p>سجّلي الدخول لحفظ المناسبات وصورك وملابسك الخاصة.</p><button class="primary" id="dash-login">إنشاء حساب / دخول</button></div>'
-      : !events.length
-        ? `<div class="empty-state"><h3>ما المناسبة القادمة؟</h3><p>تخرج، زواج، مقابلة عمل أو يوم بسيط. ${profileReady ? 'أنشئي مناسبتك الأولى لنقترح إطلالة لها.' : 'ابدئي بإضافة صورتيك من «ملفي وصوري» ثم أنشئي مناسبتك الأولى.'}</p></div>`
-        : `<div class="event-grid">${events.map(eventCard).join('')}</div>`;
+  const ready = profileReady();
+  const body = events.length
+    ? `<div class="event-grid">${events.map(eventCard).join('')}</div>`
+    : `<div class="empty-state studio-empty"><span aria-hidden="true">✧</span><h3>ما المناسبة القادمة؟</h3><p>${ready ? 'أنشئي مناسبتك الأولى لنقترح إطلالة لها.' : 'أكملي إعداد الحساب لتحصلي على اقتراحات مخصّصة لإطلالتك.'}</p></div>`;
   host.innerHTML = `
-    <div class="dash-heading"><div><span class="eyebrow">YOUR OCCASIONS</span><h1>${user ? 'أهلاً، ' + esc(user.name) : 'إطلالة لكل مناسبة'}</h1><p>ابدئي بمناسبتك وموقعها، ودعينا ننسّق التفاصيل معك${wearsHijab(user?.profile) ? ' بما يناسب حجابك' : ''}.</p></div><button class="primary" id="create-event">＋ إنشاء مناسبة جديدة</button></div>
-    <div class="story-rail" aria-label="وصول سريع">
-      <button class="story-shortcut" id="story-event"><i>＋</i><strong>مناسبة جديدة</strong></button>
-      <button class="story-shortcut" id="story-chat"><i>✦</i><strong>مستشارتي</strong></button>
-      <button class="story-shortcut" id="story-wardrobe"><i>♧</i><strong>خزانتي</strong></button>
-      <button class="story-shortcut" id="story-photos"><i>♡</i><strong>ملفي وصوري</strong></button>
+    <section class="studio-hero" aria-labelledby="studio-welcome">
+      <div class="studio-hero-copy">
+        <p class="edition-kicker"><span aria-hidden="true">✦</span> استوديو الإطلالة</p>
+        <h1 id="studio-welcome">أهلاً، <bdi>${esc(user.name)}</bdi></h1>
+        <p>اختاري المناسبة والمدينة لتنسيق إطلالة${wearsHijab(user.profile) ? ' تراعي حجابك' : ' تناسب يومك'}.</p>
+        <button class="primary" id="create-event">إنشاء مناسبة جديدة <span aria-hidden="true">＋</span></button>
+      </div>
+      <div class="studio-hero-image" aria-hidden="true"></div>
+    </section>
+    <div class="studio-shortcuts" aria-label="وصول سريع">
+      <button class="studio-shortcut" id="story-wardrobe"><i aria-hidden="true">▧</i><span><b>خزانتي</b><small>${owned ? `القطع المحفوظة · ${owned}` : 'أضيفي أول قطعة'}</small></span><i aria-hidden="true">←</i></button>
+      <button class="studio-shortcut" id="story-chat"><i aria-hidden="true">✧</i><span><b>مستشارة الجمال</b><small>اسألي عن التنسيق</small></span><i aria-hidden="true">←</i></button>
+      <button class="studio-shortcut" id="story-photos"><i aria-hidden="true">♡</i><span><b>حسابي</b><small>${ready ? 'السمات والتفضيلات' : 'إكمال الإعداد'}</small></span><i aria-hidden="true">←</i></button>
     </div>
-    <div class="dash-stats">
-      <article><b>${events.length}</b><span>مناسبة محفوظة</span></article>
-      <article><b>${owned}</b><span>قطعة في خزانتي</span></article>
-      <article><b>${profileReady ? '✓' : '＋'}</b><button id="setup-photos">${profileReady ? 'ملفي وسماتي' : 'أضيفي صورتيك'}</button></article>
-    </div>
-    <div class="dash-section-title"><h2>مناسباتي</h2><button class="secondary" id="open-wardrobe">إدارة خزانتي</button></div>
-    ${body}`;
+    <section aria-labelledby="occasion-heading">
+      <div class="dash-section-title studio-section-title"><h2 id="occasion-heading">مناسباتي</h2>${events.length ? `<span>المناسبات المحفوظة · ${events.length}</span>` : ''}</div>
+      ${body}
+    </section>`;
 
-  const createEvent = () => needAccount() && eventForm();
-  const openWardrobe = () => needAccount() && wardrobe();
-  $('#create-event').onclick = $('#story-event').onclick = createEvent;
-  $('#open-wardrobe').onclick = $('#story-wardrobe').onclick = openWardrobe;
-  $('#setup-photos').onclick = $('#story-photos').onclick = photos;
+  $('#create-event').onclick = () => eventForm();
+  $('#story-wardrobe').onclick = () => wardrobe();
+  $('#story-photos').onclick = photos;
   $('#story-chat').onclick = () => $('#consult').click();
-  $('#dash-login')?.addEventListener('click', needAccount);
   const find = (id) => events.find((event) => event.id === id);
   $$('[data-open-event]', host).forEach((b) => (b.onclick = () => openEvent(find(b.dataset.openEvent))));
   $$('[data-edit-event]', host).forEach((b) => (b.onclick = () => eventForm(find(b.dataset.editEvent))));
@@ -197,13 +226,14 @@ async function deleteEvent(event, button) {
 function photos() {
   if (!needAccount()) return;
   leaveEvent();
-  show('editor');
+  show('profile');
   window.dispatchEvent(new CustomEvent('sab-edit-profile'));
 }
 
 // ------------------------------------------------------------------ occasion form
 
 function eventForm(existing) {
+  if (!needLookProfile()) return;
   leaveEvent();
   const formId = ++formSerial;
   show('event');
@@ -269,23 +299,21 @@ function eventForm(existing) {
       $('#location-status').textContent = candidates.length
         ? 'اختاري موقع المناسبة:'
         : 'لم نجد هذه المدينة. جرّبي الاسم بالإنجليزية أو مدينة قريبة.';
-      $('#location-results').innerHTML = candidates
-        .map(
-          (c, i) =>
-            `<button type="button" class="location-option" data-location="${i}">${esc(c.name)}</button>`,
-        )
-        .join('');
-      $$('[data-location]').forEach(
-        (button) =>
-          (button.onclick = () => {
-            location = candidates[Number(button.dataset.location)];
-            ++lookupEpoch;
-            $('#event-location').value = location.name;
-            $('#location-results').replaceChildren();
-            $('#location-status').textContent = '✓ الموقع محدد: ' + location.name;
-            loadWeather();
-          }),
-      );
+      if (!candidates.length) return;
+      $('#location-results').innerHTML = `<select id="location-choice" aria-label="نتائج البحث عن المدينة">
+        <option value="" selected disabled>اختاري المدينة</option>
+        ${candidates.map((candidate, i) => `<option value="${i}">${esc(candidate.name)}</option>`).join('')}
+      </select>`;
+      $('#location-choice').onchange = (e) => {
+        location = candidates[Number(e.target.value)];
+        ++lookupEpoch;
+        const field = $('#event-location');
+        field.value = location.name;
+        field.focus({ preventScroll: true });
+        $('#location-results').replaceChildren();
+        $('#location-status').textContent = '✓ الموقع محدد: ' + location.name;
+        loadWeather();
+      };
     } catch (e) {
       if (current() && token === lookupEpoch) $('#location-status').textContent = e.message;
     }
@@ -352,6 +380,8 @@ function saveLabel() {
 
 function eventBanner() {
   if (!active) return (banner.innerHTML = '');
+  const recommending = !!recommendationRequest;
+  const guidance = occasionGuidance(active.setting, active.weather);
   const suggestions = (active.recommendations || [])
     .map((r) => {
       const item = items.find((i) => i.id === r.itemId);
@@ -362,7 +392,8 @@ function eventBanner() {
     .join('');
   banner.innerHTML = `
     <div class="occasion-banner">
-      <div><span class="eyebrow"><bdi dir="ltr">${esc(active.date)}</bdi> · ${countdown(active.date).text}</span><h2>${esc(active.type)} · ${esc(active.location.name)}</h2><p>${weatherText(active.weather)}</p><small>الستايل: ${esc(active.style || 'وفق تفضيلاتي')} · ${sourceLabels[active.source]} · ${settingLabels[active.setting]}</small></div>
+      <div><span class="eyebrow"><bdi dir="ltr">${esc(active.date)}</bdi> · ${countdown(active.date).text}</span><h2>${esc(active.type)} · ${esc(active.location.name)}</h2><p>${weatherText(active.weather)}</p><small>الستايل: ${esc(active.style || 'وفق تفضيلاتي')} · ${sourceLabels[active.source]} · ${settingLabels[active.setting]}</small>
+        <ul class="occasion-guidance" aria-label="نصائح تنسيق للموقع والطقس">${guidance.map((tip) => `<li>${esc(tip)}</li>`).join('')}</ul></div>
       <div class="occasion-actions">
         <button class="primary" id="recommend-event" ${recommending ? 'disabled' : ''}>${recommending ? '<span class="spinner"></span> ننسّق اقتراحك…' : active.advice ? 'اقتراح جديد' : 'اقتراح إطلالة للمناسبة'}</button>
         <button class="secondary" id="edit-active">تعديل المناسبة</button>
@@ -399,7 +430,9 @@ function eventBanner() {
 }
 
 function openEvent(event) {
+  if (!event || !needLookProfile()) return;
   flushLook();
+  recommendationRequest = null;
   active = structuredClone(event);
   currentLook = null;
   savedLookJson = '';
@@ -410,22 +443,26 @@ function openEvent(event) {
 }
 
 async function recommend() {
-  if (!active || recommending) return;
+  if (!active || recommendationRequest) return;
   const { id } = active;
-  recommending = true;
+  const request = Symbol();
+  recommendationRequest = request;
   eventBanner();
   try {
     const { event } = await api(`/api/events/${id}/recommend`, {});
+    if (recommendationRequest !== request) return;
     events = [event, ...events.filter((e) => e.id !== id)];
     if (active?.id === id) {
       active = { ...event, look: active.look };
       notify('اقتراح مناسبتك جاهز. اعتمدي القطع أو عدّليها كما تحبين.');
     }
   } catch (e) {
-    notify(e.message);
+    if (recommendationRequest === request) notify(e.message);
   } finally {
-    recommending = false;
-    if (page === 'editor' && active) eventBanner();
+    if (recommendationRequest === request) {
+      recommendationRequest = null;
+      if (page === 'editor' && active) eventBanner();
+    }
   }
 }
 
@@ -479,12 +516,13 @@ function wardrobe() {
   show('wardrobe');
   const owned = items.filter((item) => item.source === 'wardrobe');
   const hijab = wearsHijab(user?.profile);
+  const imageGuidance = 'أضيفي صورة لقطعة واحدة كاملة على خلفية بسيطة وفي ضوء واضح. JPG أو PNG أو WEBP · حتى 10 ميغابايت.';
   host.innerHTML = `
     <div class="dash-heading"><div><span class="eyebrow">YOUR WARDROBE</span><h1>قطعك، بأسلوبك</h1><p>أضيفي ملابسك مرة واحدة لترافق اقتراحات مناسباتك. صورها خاصة بحسابك.</p></div><button class="secondary" id="wardrobe-back">العودة للوحة التحكم</button></div>
     <form class="panel wardrobe-form" id="wardrobe-form">
       <h2>إضافة قطعة لخزانتي</h2>
       <div class="form-grid">
-        <label>صورة القطعة<input id="wardrobe-image" type="file" accept="image/jpeg,image/png,image/webp" required><img id="wardrobe-preview" alt="معاينة قطعة الخزانة" hidden></label>
+        ${imageUploadCard({ id: 'wardrobe-image', label: 'صورة القطعة', guidance: imageGuidance })}
         <div>
           <label>اسم القطعة<input id="wardrobe-name" maxlength="100" placeholder="بليزر أسود، حذاء بيج…" required></label>
           <label>نوع القطعة<select id="wardrobe-category">${Object.entries(garmentCategories)
@@ -512,33 +550,40 @@ function wardrobe() {
     }`;
   $('#wardrobe-back').onclick = dashboard;
 
+  const form = $('#wardrobe-form');
   let image = null;
   let uploadEpoch = 0;
-  $('#wardrobe-image').onchange = async (e) => {
+  bindImageUpload('wardrobe-image', async (file) => {
     const token = ++uploadEpoch;
-    image = null;
-    $('#wardrobe-preview').hidden = true;
-    const file = e.target.files[0];
-    if (!file) return;
-    $('#save-wardrobe').disabled = true;
+    const current = () => form.isConnected && page === 'wardrobe' && token === uploadEpoch;
+    const button = $('#save-wardrobe');
+    let status = { pending: true };
+    showImageUpload('wardrobe-image', { src: image, status });
+    button.disabled = true;
     try {
-      const data = await fileToPngDataUrl(file);
-      if (page !== 'wardrobe' || token !== uploadEpoch) return;
-      image = data;
-      $('#wardrobe-preview').src = image;
-      $('#wardrobe-preview').hidden = false;
+      const { src, quality } = await prepareImageUpload(file);
+      if (!current()) return;
+      image = src;
+      status = { quality };
       $('#wardrobe-error').textContent = '';
     } catch (error) {
-      if (page === 'wardrobe' && token === uploadEpoch) $('#wardrobe-error').textContent = error.message;
+      status = { message: error.message + ' ' + imageGuidance };
     } finally {
-      if (page === 'wardrobe' && token === uploadEpoch) $('#save-wardrobe').disabled = false;
+      if (current()) {
+        showImageUpload('wardrobe-image', { src: image, status });
+        button.disabled = false;
+      }
     }
-  };
+  });
 
-  $('#wardrobe-form').onsubmit = async (e) => {
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    if (!image) return ($('#wardrobe-error').textContent = 'أضيفي صورة صالحة وانتظري ظهور معاينتها.');
     const button = $('#save-wardrobe');
+    if (button.disabled) return;
+    if (!image) {
+      $('#wardrobe-error').textContent = imageGuidance;
+      return $('#wardrobe-image-choose').focus();
+    }
     button.disabled = true;
     try {
       const { item } = await api('/api/wardrobe', {
@@ -585,21 +630,25 @@ $('#home').onclick = () => {
   leaveEvent();
   dashboard();
 };
-$('#new-look').onclick = () => needAccount() && eventForm();
+$('#new-look').onclick = () => eventForm();
 $('#wardrobe-nav').onclick = () => needAccount() && wardrobe();
 $('#photos-nav').onclick = photos;
 
 window.addEventListener('sab-session-ready', () => {
   sessionReady = true;
-  if (page === 'dashboard') dashboard();
+  if (page === 'loading' || page === 'dashboard') dashboard();
 });
 window.addEventListener('sab-user-state', (e) => {
   const changed = user?.id !== e.detail?.id;
   user = e.detail;
   if (changed) {
+    recommendationRequest = null;
     active = null;
     currentLook = null;
-    if (page === 'editor') page = 'dashboard';
+    events = [];
+    items = [];
+    if (user && !profileReady()) photos();
+    else dashboard();
     refresh();
   } else if (page === 'dashboard') dashboard();
 });

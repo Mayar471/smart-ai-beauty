@@ -193,6 +193,8 @@ export class Accounts {
 
   photos(req, input) {
     const user = this.require(req);
+    if (user.face && user.body)
+      throw new AppError(409, 'صُور الحساب محفوظة بالفعل وتُستخدم في جميع المناسبات.');
     const read = (value) =>
       readPngDataUrl(value, {
         maxBytes: 6 * 1024 * 1024,
@@ -201,8 +203,10 @@ export class Accounts {
       });
     const face = read(input?.face);
     const body = read(input?.body);
-    // New photos invalidate every analysis made from the previous ones.
-    this.db.prepare("UPDATE users SET face=?,body=?,analysis='{}' WHERE id=?").run(face, body, user.id);
+    const saved = this.db
+      .prepare("UPDATE users SET face=?,body=?,analysis='{}' WHERE id=? AND (face IS NULL OR body IS NULL)")
+      .run(face, body, user.id);
+    if (!saved.changes) throw new AppError(409, 'صُور الحساب محفوظة بالفعل وتُستخدم في جميع المناسبات.');
     return this.safe(this.user(user.id));
   }
 

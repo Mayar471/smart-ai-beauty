@@ -1,4 +1,178 @@
-/* Components added in 1.0: hijab choice, feature chips, filters, save indicator, toast layer, a11y helpers. */
+/* Shared controls, image cards and accessibility helpers. */
+
+.workspace.account-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 860px;
+  margin: 24px auto 0;
+}
+
+select {
+  min-height: 44px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  color: var(--ink);
+  background-color: #fff;
+}
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+.choice-select {
+  display: block;
+  max-width: 28rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+.choice-select select {
+  margin-block: 6px 16px;
+  font-weight: 400;
+}
+.style-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, .7fr);
+  align-items: center;
+  gap: 18px;
+  margin-block: 16px;
+}
+.selection-preview {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 12px;
+  text-align: center;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+.selection-preview svg {
+  width: 100%;
+  height: 105px;
+}
+.image-upload {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: clamp(12px, 1.6vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.image-upload h3,
+.image-guidance,
+.image-quality p {
+  margin: 0;
+}
+.image-upload h3 {
+  font-size: 1.0625rem;
+}
+.image-upload-frame {
+  display: grid;
+  place-items: center;
+  height: clamp(145px, 20vw, 235px);
+  overflow: hidden;
+  background: #fff;
+  border: 1px dashed var(--field-line);
+  border-radius: 8px;
+  text-align: center;
+  color: var(--muted);
+  font-size: .875rem;
+}
+.image-upload-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  padding: 6px;
+}
+.image-guidance {
+  color: var(--muted);
+  font-size: .875rem;
+}
+.photo-grid .image-guidance {
+  min-height: 3.2em;
+}
+.image-guidance + .photo-grid {
+  margin-top: 8px;
+}
+.image-upload button {
+  justify-self: start;
+}
+.image-quality {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--accent-dark);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.image-quality:empty {
+  display: none;
+}
+.image-quality.needs-attention {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.image-quality dl,
+.analysis-metrics {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+}
+.image-quality dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.image-quality dd,
+.analysis-metrics dd {
+  margin: 0;
+  font-weight: 600;
+}
+.image-quality ul {
+  margin-block: 8px 0;
+  padding-inline-start: 1.2rem;
+}
+.analysis-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 8px;
+}
+.analysis-metrics div {
+  padding: 8px;
+  border-inline-start: 2px solid var(--field-line);
+}
+.review-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.review-heading h2 {
+  margin: 0;
+}
+.beauty-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 6px 11px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: .875rem;
+}
+.beauty-badge.ready {
+  background: var(--tint);
+  color: var(--accent-dark);
+}
+.image-comparison h3 {
+  margin: 14px 0 8px;
+  font-size: 1.0625rem;
+  color: var(--ink);
+}
 
 .skip-link {
   position: absolute;
@@ -9,7 +183,7 @@
   border-radius: 10px;
   background: var(--ink);
   color: #fff;
-  font-size: 13px;
+  font-size: 1rem;
   text-decoration: none;
 }
 .skip-link:focus {
@@ -34,6 +208,7 @@
   max-width: min(400px, calc(100vw - 50px));
   line-height: 1.8;
   box-shadow: 0 10px 30px #2420273d;
+  background: var(--accent-dark);
 }
 #toast.visible,
 #toast:popover-open {
@@ -75,76 +250,13 @@ button:disabled {
   border-radius: 50%;
   width: 36px;
   height: 36px;
-  font-size: 15px;
+  font-size: 1.125rem;
   line-height: 1;
   cursor: pointer;
 }
 .icon-button.danger:hover {
   border-color: #e3a9b4;
   background: #fdf1f3;
-}
-
-/* Hijab / no-hijab choice at the top of the profile step. */
-.hijab-choice {
-  margin: 4px 0 24px;
-  padding: 20px;
-  border: 1px solid #ead2e5;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #fcf6fb, #fff8f3);
-}
-.hijab-choice > strong {
-  display: block;
-  color: var(--ink);
-  font-size: 15px;
-}
-.hijab-choice > p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.9;
-}
-.hijab-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 16px;
-}
-.hijab-option {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 14px 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: #fff;
-  color: var(--ink);
-  cursor: pointer;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
-}
-.hijab-option:hover {
-  border-color: #dcb4d2;
-}
-.hijab-option.selected {
-  border-color: #c64a9f;
-  box-shadow: 0 0 0 2px #eccce5;
-}
-.hijab-option-art svg {
-  width: 84px;
-  height: 94px;
-}
-.hijab-option b {
-  font-size: 14px;
-  font-weight: 600;
-}
-.hijab-option small {
-  color: var(--muted);
-  font-size: 11px;
-}
-.hijab-option.selected b::before {
-  content: '✓ ';
-  color: var(--accent);
 }
 
 /* Appearance analysis. */
@@ -157,7 +269,7 @@ button:disabled {
 }
 .feature-status-head .secondary {
   padding: 7px 14px;
-  font-size: 11px;
+  font-size: .875rem;
 }
 .feature-chips {
   display: grid;
@@ -169,35 +281,35 @@ button:disabled {
   display: grid;
   gap: 3px;
   padding: 12px 14px;
-  border: 1px solid #f0e2ee;
+  border: 1px solid var(--line);
   border-radius: 14px;
   background: #fff;
 }
 .feature-chip span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: .875rem;
 }
 .feature-chip b {
   color: var(--ink);
-  font-size: 13px;
+  font-size: 1rem;
   font-weight: 600;
 }
 .feature-chip small {
-  color: #a58aa0;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: .8125rem;
 }
 .styling-tips {
   margin: 14px 0 10px;
   padding: 14px 16px;
   border-radius: 14px;
   background: #fff;
-  border: 1px dashed #e3c4dc;
+  border: 1px dashed var(--line);
 }
 .styling-tips ul {
   margin: 8px 0 0;
   padding-inline-start: 18px;
-  color: #6d5769;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: .9375rem;
   line-height: 2;
 }
 .styling-tip {
@@ -207,7 +319,7 @@ button:disabled {
 .analysis-results > small,
 .analysis-note {
   color: var(--muted);
-  font-size: 11px;
+  font-size: .875rem;
   line-height: 1.9;
 }
 .body-canvas {
@@ -215,27 +327,6 @@ button:disabled {
   margin-top: 14px;
 }
 
-/* Clothes step. */
-.filter-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 14px;
-}
-.chip {
-  padding: 7px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #fff;
-  color: #6d5769;
-  font-size: 12px;
-  cursor: pointer;
-}
-.chip.selected {
-  border-color: transparent;
-  background: var(--gradient);
-  color: #fff;
-}
 .choice .art {
   position: relative;
 }
@@ -246,14 +337,14 @@ button:disabled {
   padding: 3px 9px;
   border-radius: 999px;
   background: #ffffffe6;
-  color: #963276;
-  font-size: 10px;
+  color: var(--accent);
+  font-size: .8125rem;
 }
 .choice small {
   display: block;
   padding: 0 8px 10px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: .8125rem;
   line-height: 1.6;
 }
 .empty-note {
@@ -261,7 +352,7 @@ button:disabled {
   border: 1px dashed var(--line);
   border-radius: 14px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: .9375rem;
   line-height: 1.9;
 }
 
@@ -269,7 +360,7 @@ button:disabled {
 .generation-panel {
   margin-top: 22px;
 }
-.generated-image {
+.generated-image img {
   display: block;
   max-width: 100%;
   max-height: 640px;
@@ -277,7 +368,7 @@ button:disabled {
   border-radius: 15px;
 }
 .result-note {
-  font-size: 12px;
+  font-size: .9375rem;
 }
 
 /* Dashboard. */
@@ -297,7 +388,7 @@ button:disabled {
 }
 .event-countdown {
   color: var(--accent);
-  font-size: 11px;
+  font-size: .875rem;
   font-weight: 600;
 }
 .event-card.past .event-countdown {
@@ -328,13 +419,13 @@ button:disabled {
 .save-indicator {
   align-self: center;
   color: var(--muted);
-  font-size: 11px;
+  font-size: .875rem;
 }
 .save-indicator.saved {
   color: #4f8a5b;
 }
 .save-indicator.error {
-  color: #b3463f;
+  color: var(--danger);
 }
 .advice-text {
   white-space: pre-line;
@@ -351,17 +442,17 @@ button:disabled {
   width: 100%;
   margin-top: 8px;
   padding: 11px;
-  border: 1px solid #e4d6dc;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fffdfb;
-  color: #52323f;
+  background: var(--surface-soft);
+  color: var(--ink);
   font: inherit;
 }
 #account-dialog label > small {
   display: block;
   margin-top: 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: .8125rem;
 }
 #account-dialog details {
   margin: 14px 0;
@@ -371,61 +462,14 @@ button:disabled {
 }
 #account-dialog summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: .9375rem;
   color: var(--ink);
 }
 #account-dialog [role='alert'],
 #event-error,
 #wardrobe-error,
 #chat-error {
-  color: #b3463f;
-}
-.segmented {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0;
-  padding: 0;
-  border: 0;
-}
-.segmented legend {
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 0;
-  font-size: 12px;
-}
-.segmented legend small {
-  color: var(--muted);
-}
-#account-dialog .segmented label {
-  flex: 1 1 140px;
-  margin: 0;
-  cursor: pointer;
-}
-.segmented input {
-  position: absolute;
-  opacity: 0;
-  width: 1px !important;
-  height: 1px;
-}
-.segmented span {
-  display: block;
-  padding: 11px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
-  text-align: center;
-  font-size: 12px;
-}
-.segmented input:checked + span {
-  border-color: #c64a9f;
-  box-shadow: 0 0 0 2px #eccce5;
-  color: #963276;
-  font-weight: 600;
-}
-.segmented input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  color: var(--danger);
 }
 
 /* Chat. */
@@ -434,7 +478,7 @@ button:disabled {
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 11px;
+  font-size: .875rem;
   cursor: pointer;
   text-decoration: underline;
 }
@@ -444,18 +488,14 @@ button:disabled {
 .chat-context {
   margin: 0;
   padding: 8px 18px;
-  background: #faf4fa;
-  color: #8d6c89;
-  font-size: 11px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: .875rem;
 }
 
 @media (max-width: 700px) {
-  .hijab-options {
-    gap: 10px;
-  }
-  .hijab-option-art svg {
-    width: 64px;
-    height: 72px;
+  #toast {
+    bottom: calc(86px + env(safe-area-inset-bottom));
   }
   .occasion-actions .save-indicator {
     flex-basis: 100%;
@@ -468,10 +508,14 @@ button:disabled {
   aspect-ratio: 1;
   overflow: hidden;
 }
+.outfit-cards {
+  gap: clamp(12px, 1.8vw, 20px);
+}
 .outfit-cards .art img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  padding: 8px;
 }
 /* The selection tick sits on the right; keep the badge on the left so they never overlap. */
 .choice .badge {

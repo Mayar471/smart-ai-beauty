@@ -7,41 +7,104 @@
       name="description"
       content="Smart AI Beauty: مساعدة عربية لتنسيق إطلالة المناسبة حسب الطقس والخزانة، مع دعم كامل لإطلالات الحجاب."
     />
-    <meta name="theme-color" content="#7b2d4e" />
+    <meta name="theme-color" content="#f9f3ec" />
     <title>Smart AI Beauty | إطلالتك، بطريقتك</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/dashboard.css" />
     <link rel="stylesheet" href="/social.css" />
     <link rel="stylesheet" href="/components.css" />
+    <link rel="stylesheet" href="/edition.css" />
   </head>
-  <body>
+  <body class="guest">
     <a class="skip-link" href="#main">تخطي إلى المحتوى</a>
-    <aside class="sidebar">
+    <aside class="sidebar" hidden>
       <a class="brand" href="/" aria-label="Smart AI Beauty الرئيسية">
-        <span class="spark">✦</span><strong>Smart AI Beauty</strong><small>مساحتك لإطلالة تشبهك</small>
+        <span class="spark" aria-hidden="true">✦</span><strong>Smart AI Beauty</strong>
       </a>
       <div class="profile">
-        <span class="avatar">♡</span>
-        <div><span id="profile-name">أهلاً بكِ</span><small>لحظة صغيرة لنفسك</small></div>
+        <span class="avatar" aria-hidden="true">♡</span>
+        <div><span id="profile-name">أهلاً بكِ</span><small>حسابك الشخصي</small></div>
       </div>
       <button id="account-button" class="account-button">إنشاء حساب / دخول</button>
       <nav aria-label="التنقل الرئيسي">
-        <button id="home" class="nav active">⌂ <span>الرئيسية</span></button>
-        <button id="consult" class="nav">✧ <span>مستشارة الجمال</span></button>
-        <button id="new-look" class="nav">＋ <span>مناسبة جديدة</span></button>
-        <button id="wardrobe-nav" class="nav">▧ <span>خزانتي</span></button>
-        <button id="photos-nav" class="nav">♡ <span>ملفي وصوري</span></button>
+        <button id="home" class="nav active" aria-current="page"><i aria-hidden="true">⌂</i><span>الرئيسية</span></button>
+        <button id="new-look" class="nav"><i aria-hidden="true">＋</i><span>مناسبة جديدة</span></button>
+        <button id="wardrobe-nav" class="nav"><i aria-hidden="true">▧</i><span>خزانتي</span></button>
+        <button id="consult" class="nav"><i aria-hidden="true">✧</i><span>مستشارة الجمال</span></button>
+        <button id="photos-nav" class="nav"><i aria-hidden="true">♡</i><span>حسابي</span></button>
       </nav>
-      <div class="side-bottom">
-        <span class="tiny-star">✦</span>
-        <p>جمالك في اختياراتك.<br />ونحن هنا لنرتّب الإلهام.</p>
-        <small>نسخة محلية · 1.0.0</small>
-      </div>
     </aside>
 
     <main id="main">
-      <header>
+      <div id="session-loading" class="session-loading" role="status">
+        <span class="edition-mark" aria-hidden="true">✦</span>
+        <span>جارٍ تحميل Smart AI Beauty…</span>
+      </div>
+      <div id="landing" hidden>
+        <header class="landing-nav landing-shell">
+          <a class="edition-logo" href="/" aria-label="Smart AI Beauty الرئيسية">
+            <span class="edition-mark" aria-hidden="true">✦</span>
+            <b dir="ltr">Smart AI <em>Beauty</em></b>
+          </a>
+          <nav aria-label="التنقل قبل تسجيل الدخول">
+            <a href="#how-it-works">كيف يعمل؟</a>
+            <a href="#landing-privacy">الخصوصية</a>
+          </nav>
+          <button type="button" class="secondary" data-auth-action="login">تسجيل الدخول <span aria-hidden="true">↖</span></button>
+        </header>
+
+        <section class="landing-hero landing-shell" aria-labelledby="landing-title">
+          <div class="landing-copy">
+            <p class="edition-kicker"><span aria-hidden="true">✦</span> تنسيق أزياء بمساعدة الذكاء الاصطناعي</p>
+            <h1 id="landing-title">لكل مناسبة<br /><em>إطلالةٌ تشبهكِ.</em></h1>
+            <p class="landing-lead">اختاري مناسبتك ومدينتك، ونسّقي إطلالة تراعي طقس يومك وقطع خزانتك. جرّبي لفة حجاب أو تسريحة ومكياجاً يكمّلونها.</p>
+            <div class="landing-actions">
+              <button type="button" class="primary" data-auth-action="register">ابدئي إطلالتك <span aria-hidden="true">←</span></button>
+              <a class="landing-text-link" href="#how-it-works">جرّبي مثالاً <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+          <figure class="landing-visual">
+            <img src="/assets/edition/terracotta-portrait.webp" alt="إطلالة بحجاب خمري أمام قوس في استوديو بلون الطين" width="1536" height="1024" fetchpriority="high" />
+            <span class="visual-corner" aria-hidden="true">✦</span>
+          </figure>
+        </section>
+
+        <div class="landing-benefits landing-shell" aria-label="مزايا Smart AI Beauty">
+          <div><i aria-hidden="true">◈</i><span><b>على طقس يومك</b><small>اقتراحات تراعي المدينة والمناسبة</small></span></div>
+          <div><i aria-hidden="true">▧</i><span><b>من خزانتك</b><small>نسّقي قطعك مع الكتالوج</small></span></div>
+          <div><i aria-hidden="true">♡</i><span><b>بطريقتك</b><small>حجاب أو شعر، ومكياج قابل للتجربة</small></span></div>
+        </div>
+
+        <section id="how-it-works" class="landing-demo landing-shell" aria-labelledby="demo-heading">
+          <figure class="demo-visual">
+            <img src="/assets/edition/styling-details.webp" alt="وشاح حريري وحُلي على سطح من الحجر" width="1440" height="810" loading="lazy" />
+          </figure>
+          <div class="demo-copy">
+            <p class="edition-kicker"><span aria-hidden="true">✦</span> مثال تفاعلي</p>
+            <h2 id="demo-heading">غيّري المناسبة.<br />شاهدي كيف يتغيّر التنسيق.</h2>
+            <fieldset class="demo-options">
+              <legend class="sr-only">اختاري مناسبة لتجربة التنسيق</legend>
+              <label><input type="radio" name="sample-look" value="work" checked /><span>لقاء عمل</span></label>
+              <label><input type="radio" name="sample-look" value="evening" /><span>سهرة</span></label>
+              <label><input type="radio" name="sample-look" value="outside" /><span>يوم في الخارج</span></label>
+            </fieldset>
+            <div class="demo-result" role="status" aria-atomic="true">
+              <div><small id="sample-context">مكان داخلي · أجواء معتدلة</small><p id="sample-suggestion">بليزر بلون البرقوق مع قطعة عاجية وحذاء مريح بلون الشوكولاتة.</p></div>
+              <div id="sample-colors" class="demo-colors" role="img" aria-label="البرقوق، العاجي، الشوكولاتة">
+                <i style="--sample-color: #582a40"></i><i style="--sample-color: #efe0c9"></i><i style="--sample-color: #493129"></i>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <footer id="landing-privacy" class="landing-footer landing-shell">
+          <div><h2>صوركِ في حسابكِ</h2><p>أضيفي صورتَي الوجه والجسم مرة واحدة. تُحلَّل السمات على جهازك، ويحتاج إرسال الصور للتوليد إلى موافقتك.</p></div>
+          <button type="button" class="primary" data-auth-action="register">إنشاء حساب <span aria-hidden="true">←</span></button>
+        </footer>
+      </div>
+
+      <header class="studio-top" hidden>
         <div class="breadcrumb">لوحة التحكم</div>
         <span class="local-badge"><i></i> على جهازك</span>
       </header>
@@ -49,7 +112,7 @@
       <ol id="steps" class="steps" aria-label="خطوات الإطلالة" hidden></ol>
       <div class="workspace" hidden>
         <section class="panel">
-          <div class="section-top"><span id="step-count"></span><span>✦ مساحة للإلهام</span></div>
+          <div class="section-top"><span id="step-count"></span><span aria-hidden="true">✦</span></div>
           <div id="content"></div>
           <div class="actions">
             <button id="back" class="secondary">العودة</button>
@@ -65,7 +128,7 @@
           </p>
         </aside>
       </div>
-      <footer>Smart AI Beauty <span>صُممت لتمنح اختياراتك مساحة.</span></footer>
+      <footer class="studio-footer" hidden><b dir="ltr">Smart AI Beauty</b><span>تنسيق الإطلالة</span></footer>
     </main>
 
     <div id="toast" role="status" aria-live="polite" popover="manual"></div>
@@ -101,5 +164,6 @@
     <script type="module" src="/account.js"></script>
     <script type="module" src="/dashboard.js"></script>
     <script type="module" src="/chat.js"></script>
+    <script type="module" src="/landing.js"></script>
   </body>
 </html>

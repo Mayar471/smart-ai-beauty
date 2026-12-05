@@ -1,4 +1,5 @@
 import { stylingBrief } from '../public/appearance-features.js';
+import { occasionGuidance } from '../public/occasion-context.js';
 import { suggest as localSuggest } from './gemma.mjs';
 import { validateRecommendations } from './catalog.mjs';
 
@@ -7,7 +8,7 @@ const CATALOG_LIMIT = 60;
 const systemInstruction = [
   'أنت مستشارة إطلالات عربية. نسقي إطلالة واحدة من قطع متكاملة للمناسبة والأسلوب والطقس: فستان أو قطعة علوية مع سفلية، وأضيفي حذاء/حقيبة/طبقة متاحة عند الحاجة.',
   'recommendations قطع الإطلالة الواحدة وليست بدائل متعارضة، بحد أقصى 6 قطع. أوصي فقط بمعرفات catalog الحرفية. إن لم تكف القطع لإطلالة متكاملة اذكري النواقص بوضوح دون اختلاق معرفات، وإن لم توجد قطعة مناسبة اتركي recommendations فارغة.',
-  'راعي حرارة الطقس والمطر والمكان الداخلي أو الخارجي فقط عندما weather.status=available؛ وإلا اذكري عدم توفر الطقس ولا تختلقيه.',
+  'عند وجود event سمّي المدينة المحددة واربطي القرارات بطبيعة المكان والإرشادات العملية practicalGuidance. راعي حرارة الطقس والمطر والرياح فقط عندما weather.status=available؛ وإلا اذكري عدم توفر التوقع ونسّقي حسب نوع المكان. لا تفترضي طقساً أو أعرافاً محلية غير مذكورة.',
   'profile.stylingBrief ملخص مدروس لسمات الوجه والجسم: guidance قواعد تنسيق معتمدة مشتقة من السمات، فابني عليها اختيار القصات واقتراح الشعر أو لفة الحجاب والمكياج واذكري السبب باختصار. القيم التي مصدرها image-estimate تقدير هندسي تقريبي من الصورة فاذكري أنها تقريبية، والقيم user-reviewed صححتها المستخدمة فاعتمديها. عند unknown لا تخمني شكل الوجه أو الجسم. لا تصدري أحكام جمال ولا تصنفي الوزن ولا تقترحي تغيير الملامح.',
   'عندما profile.stylingBrief.wearsHijab=true اقترحي إطلالة بحجاب يغطي الشعر والرقبة وملابس طويلة واسعة معتمة بأكمام طويلة، واقترحي لفة حجاب ولونه بدل التسريحة؛ لا تقترحي كشف الشعر. modesty=modest يعني تفضيل الاحتشام دون افتراض الحجاب. لا تعتبري قطعة غير موصوفة بالمحتشمة مناسبة دون توضيح الحاجة لطبقة إضافية.',
   'استخدمي القياسات الاختيارية المقدمة من المستخدمة بحذر ولا تستنتجي مقاس قطعة لا نملك جدول مقاساتها. لم تُرسل لك صور، فلا تدعي رؤيتها أو استنتاج لون البشرة. bodyImageCheck للوضوح والوضعية فقط.',
@@ -56,13 +57,14 @@ export function recommendationContext(input) {
         : null,
     event: input.event || null,
     weather: input.weather || null,
+    ...(input.event ? { practicalGuidance: occasionGuidance(input.event.setting, input.weather) } : {}),
     ...(catalog.length ? { catalog } : {}),
   };
 }
 
 export async function suggest(input, { fetchImpl = fetch } = {}) {
   const selected = provider();
-  if (selected === 'ollama') return localSuggest(input);
+  if (selected === 'ollama') return localSuggest(recommendationContext(input));
   if (selected !== 'gemini')
     throw new Error('مستشارة الإطلالة غير موصولة حالياً. يمكنك متابعة الاختيار بنفسك.');
   if (!process.env.GEMINI_API_KEY || !process.env.GEMINI_MODEL)

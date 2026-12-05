@@ -79,6 +79,14 @@ test('image generation requires consent and login; results and history are priva
     );
     assert.equal((await fetch(base + image.url, { headers: { Cookie: second } })).status, 404);
     assert.equal((await fetch(base + image.url)).status, 401);
+    const before = await fetch(base + image.beforeUrl, { headers: { Cookie: first } });
+    assert.equal(before.status, 200);
+    assert.equal(before.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await before.arrayBuffer()), Buffer.from(pixel.slice(22), 'base64'));
+    assert.equal((await fetch(base + image.beforeUrl, { headers: { Cookie: second } })).status, 404);
+    assert.equal((await fetch(base + image.beforeUrl)).status, 401);
+    const ownerHistory = await (await fetch(base + '/api/images', { headers: { Cookie: first } })).json();
+    assert.equal(ownerHistory.images[0].beforeUrl, image.beforeUrl);
     const history = await (await fetch(base + '/api/images', { headers: { Cookie: second } })).json();
     assert.equal(history.images.length, 0);
   } finally {

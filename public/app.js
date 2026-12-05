@@ -1,4 +1,4 @@
-// Look editor: the five-step flow (profile → clothes → hair/hijab → makeup → final look).
+// Account photo setup and the four-step occasion editor.
 // Talks to the other modules only through `sab-*` window events; see docs/ARCHITECTURE.md.
 import { faceLabels, bodyLabels, verticalLabels, stylingBrief } from './appearance-features.js';
 import {
@@ -16,7 +16,18 @@ import {
   prefersModest,
   matchesSource,
 } from './options.js';
-import { $, $$, esc, toast, loadImage, fileToPngDataUrl, saveBlob } from './ui.js';
+import {
+  $,
+  $$,
+  esc,
+  toast,
+  loadImage,
+  saveBlob,
+  prepareImageUpload,
+  imageUploadCard,
+  showImageUpload,
+  bindImageUpload,
+} from './ui.js';
 
 const state = {
   step: 0,
@@ -28,17 +39,31 @@ const state = {
 };
 let profile = null; // saved profile of the signed-in user, or null
 let userId = null;
+let hasSavedPhotos = false;
 let eventInfo = null;
 let catalog = [];
 let modestOnly = false;
 let categoryFilter = 'all';
-let loading = false;
-let photosDirty = false; // photos picked in this session but not saved to the account yet
+const photoFields = {
+  photo: {
+    id: 'photo-input',
+    label: 'صورة الوجه',
+    guidance: 'أضيفي صورة أمامية لشخص واحد، بإضاءة واضحة ومن دون فلتر أو نظارة داكنة.',
+  },
+  bodyPhoto: {
+    id: 'body-input',
+    label: 'صورة الجسم كاملة',
+    guidance: 'أضيفي صورة أمامية وأنت واقفة باستقامة، من الرأس إلى القدمين، مع مساحة حول الجسم.',
+  },
+};
+const photoUploads = {};
+const photosReadyToSave = () => Object.keys(photoFields).every((key) => photoUploads[key]?.subject?.accepted);
+let savingPhotos = false;
 let photoVersion = 0; // bumped whenever a profile photo changes; keeps signatures cheap
 let analysing = false;
 let analysisMessage = '';
 let poseCanvas = null;
-const analysedRevisions = new Set();
+let attemptedRevision = null;
 let makeupPreviewWanted = false;
 let hairPreviewWanted = false;
 let previewEpoch = 0;
@@ -51,7 +76,7 @@ const imageResults = { hair: null, outfit: null };
 const consent = { hair: false, outfit: false };
 
 const hijab = () => wearsHijab(profile);
-const stepLabels = () => ['ملفك', 'الملابس', hijab() ? 'الحجاب' : 'الشعر', 'المكياج', 'إطلالتك'];
+const stepLabels = () => ['الملابس', hijab() ? 'الحجاب' : 'الشعر', 'المكياج', 'المظهر العام'];
 const byId = (list, id) => list.find((item) => item.id === id);
 const colorValue = (list, name) => list.find((color) => color.name === name).value;
 const lookData = () => Object.fromEntries(lookKeys.map((key) => [key, state[key]]));
@@ -135,21 +160,24 @@ function hijabArt(id, color = '#cdb293') {
 // ------------------------------------------------------------------ rendering
 
 function render() {
+  const focused = document.activeElement;
   ++previewEpoch;
   const labels = stepLabels();
   $('#steps').innerHTML = labels
     .map(
-      (label, i) =>
-        `<li><button class="step ${i === state.step ? 'current' : i < state.step ? 'done' : ''}" data-step="${i}" ${i === state.step ? 'aria-current="step"' : ''}><b>${i < state.step ? '✓' : String(i + 1).padStart(2, '0')}</b>${label}</button></li>`,
+      (label, index) => {
+        const step = index + 1;
+        return `<li><button class="step ${step === state.step ? 'current' : step < state.step ? 'done' : ''}" data-step="${step}" ${step === state.step ? 'aria-current="step"' : ''}><b>${step < state.step ? '✓' : String(step).padStart(2, '0')}</b>${label}</button></li>`;
+      },
     )
     .join('');
-  $('#step-count').textContent = `الخطوة ${state.step + 1} من ${labels.length}`;
-  $('#back').disabled = state.step === 0 || loading;
-  $('#next').disabled = loading;
-  $('#next').hidden = state.step === labels.length - 1;
+  $('#step-count').textContent = `الخطوة ${state.step} من ${labels.length}`;
+  $('#back').disabled = state.step <= 1;
+  $('#next').hidden = state.step === labels.length;
   $('#content').innerHTML = [profileStep, clothesStep, headStep, makeupStep, reviewStep][state.step]();
   renderSummary();
   bindStep();
+  if (focused?.id && !focused.isConnected) document.getElementById(focused.id)?.focus({ preventScroll: true });
   announceLook();
   if (state.step === 3 && makeupPreviewWanted) runMakeupPreview();
   if (state.step === 2 && hairPreviewWanted && !hijab()) runHairPreview();
@@ -158,7 +186,7 @@ function render() {
 function renderSummary() {
   $('#portrait-preview').innerHTML = state.photo
     ? `<img src="${state.photo}" alt="صورتك المختارة">`
-    : '<span>✧</span><p>هنا تبدأ الحكاية</p><small>أضيفي صورتك في الخطوة الأولى</small>';
+    : '<p>جارٍ استعادة صورتك المحفوظة…</p>';
   const rows = [
     ['الملابس', outfitNames()],
     hijab() ? ['الحجاب', headSummary()] : ['الشعر', headSummary()],
@@ -179,23 +207,25 @@ function announceLook() {
 
 // ------------------------------------------------------------------ step 1: profile
 
-function hijabChoice() {
-  if (!userId)
-    return '<div class="hijab-choice"><strong>هل ترتدين الحجاب؟</strong><p>سجّلي الدخول لنخصّص الخطوات والاقتراحات: لفات حجاب بدل التسريحات، وإطلالات محتشمة.</p></div>';
-  const option = (value, title, hint) =>
-    `<button type="button" class="hijab-option ${hijab() === (value === 'hijab') ? 'selected' : ''}" data-hijab-choice="${value}" aria-pressed="${hijab() === (value === 'hijab')}"><span class="hijab-option-art">${value === 'hijab' ? hijabArt('classic', '#b98a96') : hairArt('waves')}</span><b>${title}</b><small>${hint}</small></button>`;
-  return `<div class="hijab-choice"><strong>كيف تحبين أن تكون إطلالتك؟</strong><p>اختيارك يخصّص كل الخطوات: المحجبات يرين لفات الحجاب وإطلالات محتشمة، ويمكنك تغييره في أي وقت.</p><div class="hijab-options">${option('hijab', 'إطلالة بالحجاب', 'لفات حجاب وألوانه · ملابس محتشمة')}${option('none', 'إطلالة دون حجاب', 'تسريحات وألوان شعر · كل القطع')}</div></div>`;
+function selectChoice(id, label, options, value) {
+  return `<label class="choice-select" for="${id}"><span>${label}</span><select id="${id}">${options
+    .map(([key, name]) => `<option value="${esc(key)}" ${key === value ? 'selected' : ''}>${esc(name)}</option>`)
+    .join('')}</select></label>`;
 }
 
 function analysisView() {
   const analysis = state.analysis;
   const features = analysis?.features;
-  if (analysing) return '<p class="analysis-note">نحلل معالم الوجه والجسم محلياً على جهازك…</p>';
+  if (analysing) return '<p class="analysis-note" role="status">جارٍ تحليل معالم الوجه والجسم وحفظ السمات…</p>';
   if (!analysis?.model && !features)
-    return `<p class="analysis-note">${esc(analysisMessage || 'لم تُحلل الصور بعد. احفظي الصورتين ليبدأ التحليل تلقائياً.')}</p>`;
+    return `<p class="analysis-note">${esc(analysisMessage || 'سيبدأ التحليل تلقائياً بعد تحميل الصورتين المحفوظتين.')}</p>`;
   const brief = stylingBrief(profile || {}, features || null);
   const bodyCheck = analysis?.model
-    ? `<p>${analysis.fullBodyVisible ? '✓ معالم الجسم الأساسية ظاهرة' : '⚠ صورة الجسم تحتاج وضوحاً أكبر أو إظهار الجسم بالكامل'} · ${analysis.visibleLandmarks} من ${analysis.landmarkCount} معلماً · ${analysis.pose === 'upright' ? 'وقوف مستقيم واضح' : 'تعذر تأكيد الوقوف المستقيم'}</p>`
+    ? `<dl class="analysis-metrics">
+      <div><dt>ظهور الجسم</dt><dd>${analysis.fullBodyVisible ? 'المعالم الأساسية ظاهرة' : 'يحتاج إلى صورة كاملة أو أوضح'}</dd></div>
+      <div><dt>المعالم الواضحة</dt><dd>${analysis.visibleLandmarks} من ${analysis.landmarkCount}</dd></div>
+      <div><dt>وضعية الوقوف</dt><dd>${analysis.pose === 'upright' ? 'وقوف مستقيم' : 'تعذر تأكيد الوقوف المستقيم'}</dd></div>
+    </dl>`
     : '<p>⚠ تعذر فحص صورة الجسم. استخدمي صورة أمامية كاملة يظهر فيها شخص واحد.</p>';
   const chip = (label, value, source) =>
     `<div class="feature-chip"><span>${label}</span><b>${esc(value)}</b>${source === 'user-reviewed' ? '<small>صححتِه يدوياً</small>' : source === 'image-estimate' ? '<small>تقدير من الصورة</small>' : ''}</div>`;
@@ -206,22 +236,28 @@ function analysisView() {
 }
 
 function profileStep() {
-  const uploads = [
-    ['photo', 'صورة الوجه', 'photo-input'],
-    ['bodyPhoto', 'صورة الجسم كاملة', 'body-input'],
-  ]
-    .map(
-      ([key, label, id]) =>
-        `<label class="upload compact">${state[key] ? `<img class="upload-thumb" src="${state[key]}" alt="${label} المختارة">` : '<span class="upload-icon">↑</span>'}<strong>${label}</strong><small>JPG أو PNG أو WEBP · حتى 10 ميغابايت</small><input id="${id}" type="file" accept="image/jpeg,image/png,image/webp" aria-label="رفع ${label}"></label>`,
-    )
-    .join('');
-  const bothPhotos = state.photo && state.bodyPhoto;
-  const saveLabel = photosDirty
-    ? 'حفظ الصورتين في حسابي'
-    : bothPhotos && state.photoRevision
-      ? '✓ الصورتان محفوظتان'
-      : 'حفظ الصورتين في حسابي';
-  return `<h2>ملفك، وبداية تشبهك</h2><p class="description">اختاري أسلوب إطلالتك، ثم أضيفي صورة واضحة لوجهك وصورة أمامية كاملة لجسمك. تُحفظان في حسابك ويُحلَّلان محلياً على جهازك.</p>${hijabChoice()}<div class="photo-grid">${uploads}</div><button id="save-photos" class="${photosDirty ? 'primary' : 'secondary'}" ${!bothPhotos || !photosDirty || loading ? 'disabled' : ''}>${saveLabel}</button><div class="feature-status"><div class="feature-status-head"><strong>سمات الوجه والجسم</strong><button id="analyze-features" class="secondary" ${!bothPhotos || !state.photoRevision || photosDirty || analysing ? 'disabled' : ''}>${analysing ? 'جارٍ التحليل…' : 'إعادة التحليل'}</button></div>${analysisView()}</div><canvas id="body-canvas" class="body-canvas" aria-label="معالم وضعية الجسم" hidden></canvas>`;
+  if (!hasSavedPhotos) {
+    const uploads = Object.values(photoFields).map(imageUploadCard).join('');
+    const ready = photosReadyToSave();
+    return `<h2>إعداد الحساب</h2>
+      <p class="description">أضيفي صورتَي الوجه والجسم مرة واحدة. بعد الحفظ، يحلّل التطبيق السمات على جهازك ويستخدمها في اقتراحات مناسباتك.</p>
+      <p class="image-guidance">JPG أو PNG أو WEBP · حتى 10 ميغابايت لكل صورة</p>
+      <div class="photo-grid">${uploads}</div>
+      <button id="save-photos" class="primary" ${!ready || savingPhotos ? 'disabled' : ''}>${savingPhotos ? 'جارٍ حفظ الصورتين…' : 'حفظ الصورتين وتحليل السمات'}</button>`;
+  }
+  const ready = !!state.analysis?.features;
+  return `<h2>${ready ? 'إطلالتك' : 'إعداد الحساب'}</h2>
+    <p class="description">صورتا الحساب محفوظتان وتُستخدم السمات المستخرجة منهما في اقتراحات الإطلالة.</p>
+    <div class="feature-status">
+      <div class="feature-status-head"><strong>سمات الوجه والجسم</strong>
+        <button id="analyze-features" class="secondary" ${!state.photo || !state.bodyPhoto || analysing ? 'disabled' : ''}>${ready ? 'إعادة التحليل' : 'تحليل الصور المحفوظة'}</button>
+      </div>${analysisView()}
+    </div>
+    <canvas id="body-canvas" class="body-canvas" aria-label="معالم وضعية الجسم" hidden></canvas>
+    <div class="beauty-tools">
+      ${ready ? '<button id="setup-complete" class="primary">الانتقال إلى المناسبات</button>' : ''}
+      <button id="account-preferences" class="secondary">إعدادات الحساب</button>
+    </div>`;
 }
 
 // ------------------------------------------------------------------ step 2: clothes
@@ -231,9 +267,9 @@ function clothesStep() {
   const categories = [...new Set(available.map((item) => item.category))].filter((c) => garmentCategories[c]);
   if (categoryFilter !== 'all' && !categories.includes(categoryFilter)) categoryFilter = 'all';
   const visible = available.filter((item) => categoryFilter === 'all' || item.category === categoryFilter);
-  const chips =
+  const filter =
     categories.length > 1
-      ? `<div class="filter-chips" role="group" aria-label="تصفية حسب النوع">${[['all', 'الكل'], ...categories.map((c) => [c, garmentCategories[c]])].map(([value, label]) => `<button type="button" class="chip ${categoryFilter === value ? 'selected' : ''}" data-category="${esc(value)}" aria-pressed="${categoryFilter === value}">${esc(label)}</button>`).join('')}</div>`
+      ? selectChoice('category-filter', 'نوع القطعة', [['all', 'كل الأنواع'], ...categories.map((c) => [c, garmentCategories[c]])], categoryFilter)
       : '';
   const cards = visible
     .map((item) => {
@@ -244,7 +280,7 @@ function clothesStep() {
   const empty = available.length
     ? ''
     : `<p class="empty-note">${modestOnly ? 'لا توجد قطع موصوفة بالمحتشمة في المصدر المختار. أضيفي قطعك من «خزانتي» وعلّميها كمحتشمة، أو ألغي التصفية.' : 'لا توجد قطع في المصدر المختار. أضيفي ملابسك من «خزانتي» أو عدّلي مصدر الملابس في المناسبة.'}</p>`;
-  return `<h2>${hijab() ? 'إطلالات تناسب حجابك' : 'نسّقي قطع إطلالتك'}</h2><p class="description">اختاري فستاناً أو قطعة علوية وسفلية، وأضيفي الحذاء والحقيبة والإكسسوارات المتاحة. القطع الخاصة تظهر أولاً.</p><label class="consent-row"><input type="checkbox" id="modest-only" ${modestOnly ? 'checked' : ''}> عرض القطع المحتشمة المناسبة للحجاب فقط</label>${chips}<div class="draft-tag">${state.itemIds.length} قطع مختارة · ${available.length} قطعة متاحة</div><div class="cards outfit-cards">${cards}</div>${empty}<div class="tip">${esc(outfitNames())}</div><p class="catalog-note">الكتالوج العام عينة تجريبية: صور من Fashionpedia وإطلالات محتشمة مولدة بالذكاء الاصطناعي ورسومات توضيحية، وليست منتجات للبيع. أضيفي صور ملابسك الحقيقية لدقة أعلى.</p>`;
+  return `<h2>${hijab() ? 'إطلالات تناسب حجابك' : 'نسّقي قطع إطلالتك'}</h2><p class="description">اختاري فستاناً أو قطعة علوية وسفلية، وأضيفي الحذاء والحقيبة والإكسسوارات المتاحة. القطع الخاصة تظهر أولاً.</p><label class="consent-row"><input type="checkbox" id="modest-only" ${modestOnly ? 'checked' : ''}> عرض القطع المحتشمة المناسبة للحجاب فقط</label>${filter}<div class="draft-tag">${state.itemIds.length} قطع مختارة · ${available.length} قطعة متاحة</div><div class="cards outfit-cards">${cards}</div>${empty}<div class="tip">${esc(outfitNames())}</div><p class="catalog-note">الكتالوج العام عينة تجريبية: صور من Fashionpedia وإطلالات محتشمة مولدة بالذكاء الاصطناعي ورسومات توضيحية، وليست منتجات للبيع. أضيفي صور ملابسك الحقيقية لدقة أعلى.</p>`;
 }
 
 // ------------------------------------------------------------------ step 3: hair or hijab
@@ -256,39 +292,47 @@ function faceTip() {
     : '';
 }
 
-function swatches(colors, selected, attribute) {
-  return `<div class="swatches">${colors.map((c) => `<button class="swatch ${selected === c.name ? 'selected' : ''}" style="--color:${c.value}" data-${attribute}="${c.name}" aria-label="${c.name}" title="${c.name}" aria-pressed="${selected === c.name}"></button>`).join('')}</div>`;
+function imageComparison(before, after, { id = '', hidden = false, outfit = false } = {}) {
+  return `<section class="image-comparison" ${id ? `id="${id}"` : ''} ${hidden ? 'hidden' : ''}>
+    <h3>قبل وبعد</h3>
+    <div class="beauty-comparison ${outfit ? 'full-body' : ''}">
+      <figure><figcaption>قبل</figcaption><div>${before}</div></figure>
+      <figure><figcaption>بعد</figcaption><div>${after}</div></figure>
+    </div>
+  </section>`;
 }
 
 function headStep() {
-  if (hijab()) {
-    const color = colorValue(hijabColors, state.hijabColor);
-    const cards = hijabStyles
-      .map(
-        (h) =>
-          `<button class="choice ${state.hijabWrap === h.id ? 'selected' : ''}" data-hijab-wrap="${h.id}" aria-pressed="${state.hijabWrap === h.id}"><div class="art">${hijabArt(h.id, color)}</div><span class="label">${h.name}</span><small>${h.detail}</small></button>`,
-      )
-      .join('');
-    return `<h2>اختاري لفة حجابك</h2><p class="description">اختاري اللفة ولونها، ثم جرّبيها على صورتك بمحرك الصور. الرسومات توضيحية لشكل اللفة.</p>${faceTip()}<div class="cards hair-cards">${cards}</div><span class="inline-label">لون الحجاب · ${esc(state.hijabColor)}</span>${swatches(hijabColors, state.hijabColor, 'hijab-color')}${generationPanel('hair')}`;
-  }
-  const cards = hairstyles
-    .map(
-      (h) =>
-        `<button class="choice ${state.hair === h.id ? 'selected' : ''}" data-hair="${h.id}" aria-pressed="${state.hair === h.id}"><div class="art">${hairArt(h.id, colorValue(hairColors, state.color))}</div><span class="label">${h.name}</span></button>`,
-    )
-    .join('');
-  return `<h2>اختاري تسريحة تشبهك</h2><p class="description">اختاري التسريحة ولونها، ثم جرّبي شكلها على صورتك بمحرك الصور، أو عايني اللون فقط محلياً.</p>${faceTip()}<div class="cards hair-cards">${cards}</div><span class="inline-label">لون الشعر · ${esc(state.color)}</span>${swatches(hairColors, state.color, 'color')}${generationPanel('hair')}<h3 class="subheading">معاينة محلية للون الشعر فقط</h3><div class="beauty-tools"><button id="try-hair" class="secondary">تطبيق اللون على صورتي</button><button id="download-hair" class="secondary" disabled>تنزيل المعاينة</button></div><p id="hair-status" role="status">تُجرى على جهازك دون إرسال الصورة، ولا تغيّر شكل التسريحة.</p><div id="hair-comparison" class="beauty-comparison" hidden><figure><figcaption>الصورة الأصلية</figcaption><img src="${state.photo}" alt="الشعر قبل التلوين"></figure><figure><figcaption>معاينة اللون</figcaption><canvas id="hair-canvas" aria-label="الشعر بعد معاينة اللون"></canvas></figure></div>`;
+  const covered = hijab();
+  const styles = covered ? hijabStyles : hairstyles;
+  const colors = covered ? hijabColors : hairColors;
+  const style = covered ? state.hijabWrap : state.hair;
+  const color = covered ? state.hijabColor : state.color;
+  const illustration = covered ? hijabArt(style, colorValue(colors, color)) : hairArt(style, colorValue(colors, color));
+  const detail = byId(styles, style)?.detail;
+  const heading = covered ? 'اختاري لفة حجابك' : 'اختاري تسريحة تشبهك';
+  const preview = covered ? '' : `
+    <h3 class="subheading">معاينة محلية للون الشعر</h3>
+    <div class="beauty-tools"><button id="try-hair" class="secondary">تطبيق اللون على صورتي</button><button id="download-hair" class="secondary" disabled>تنزيل المعاينة</button></div>
+    <p id="hair-status" role="status">تُجرى على جهازك دون إرسال الصورة، وتغيّر اللون فقط.</p>
+    ${imageComparison(
+      `<img src="${state.photo}" alt="الشعر قبل التلوين">`,
+      '<canvas id="hair-canvas" aria-label="الشعر بعد معاينة اللون"></canvas>',
+      { id: 'hair-comparison', hidden: true },
+    )}`;
+  return `<h2>${heading}</h2>${faceTip()}
+    <div class="style-controls">
+      <div>
+        ${selectChoice('head-style', covered ? 'لفة الحجاب' : 'تسريحة الشعر', styles.map((item) => [item.id, item.name]), style)}
+        ${selectChoice('head-color', covered ? 'لون الحجاب' : 'لون الشعر', colors.map((item) => [item.name, item.name]), color)}
+      </div>
+      <figure class="selection-preview">${illustration}<figcaption>${esc(detail || 'رسم توضيحي للاختيار')}</figcaption></figure>
+    </div>${generationPanel('hair')}${preview}`;
 }
 
 // ------------------------------------------------------------------ step 4: makeup
 
 function makeupStep() {
-  const presets = makeupPresets
-    .map(
-      (m) =>
-        `<button class="choice ${state.makeup === m.id ? 'selected' : ''}" data-makeup="${m.id}" aria-pressed="${state.makeup === m.id}"><div class="makeup-art"><div class="palette">${m.colors.map((c) => `<i style="--color:${c}"></i>`).join('')}</div></div><span class="label">${m.name}</span></button>`,
-    )
-    .join('');
   const pickers = [
     ['lip', 'لون الشفاه'],
     ['eye', 'لون ظل العين'],
@@ -304,19 +348,32 @@ function makeupStep() {
     brief.faceShape !== 'unknown' && brief.guidance[1]
       ? `<div class="tip styling-tip">✦ ${esc(brief.guidance[1])}</div>`
       : '';
-  return `<h2>لمسة أخيرة من اللون</h2><p class="description">اختاري لوحة جاهزة أو خصّصي لون الشفاه وظل العين والخدود، ثم عايني النتيجة على صورتك محلياً.</p>${tip}<div class="cards">${presets}</div><div class="makeup-controls">${pickers}</div><label class="inline-label">قوة المكياج<select id="strength">${Object.keys(
-    makeupStrengths,
-  )
-    .map((v) => `<option ${state.strength === v ? 'selected' : ''}>${v}</option>`)
-    .join(
-      '',
-    )}</select></label><div class="beauty-tools"><button id="try-makeup" class="primary">جرّبي المكياج على صورتك</button><button id="download-makeup" class="secondary" disabled>تنزيل المعاينة</button></div><p id="makeup-status" role="status">المعاينة تقريبية وتتأثر بإضاءة الصورة ووضوح الوجه. تُجرى على جهازك.</p><div class="beauty-comparison"><figure><figcaption>الصورة الأصلية</figcaption><img src="${state.photo}" alt="الوجه قبل المكياج"></figure><figure><figcaption>معاينة المكياج</figcaption><canvas id="makeup-canvas" aria-label="الوجه بعد معاينة المكياج"></canvas></figure></div>`;
+  return `<h2>المكياج</h2><p class="description">اختاري لوحة ألوان أو خصّصي لون الشفاه وظل العين والخدود، ثم عايني النتيجة على صورتك.</p>${tip}
+    ${selectChoice('makeup-preset', 'لوحة الألوان', makeupPresets.map((item) => [item.id, item.name]), state.makeup)}
+    <div class="makeup-controls">${pickers}</div>
+    ${selectChoice('strength', 'قوة المكياج', Object.keys(makeupStrengths).map((value) => [value, value]), state.strength)}
+    <div class="beauty-tools"><button id="try-makeup" class="primary">جرّبي المكياج على صورتك</button><button id="download-makeup" class="secondary" disabled>تنزيل المعاينة</button></div>
+    <p id="makeup-status" role="status">المعاينة تقريبية وتتأثر بإضاءة الصورة ووضوح الوجه. تُجرى على جهازك.</p>
+    ${imageComparison(
+      `<img src="${state.photo}" alt="الوجه قبل المكياج">`,
+      '<canvas id="makeup-canvas" aria-label="الوجه بعد معاينة المكياج"></canvas>',
+      { id: 'makeup-comparison', hidden: true },
+    )}`;
 }
 
 // ------------------------------------------------------------------ step 5: review
 
 function reviewStep() {
-  return `<h2>إطلالتك النهائية</h2>${generationPanel('outfit')}<div class="review"><div><strong>الملابس</strong>${esc(outfitNames())}</div><div><strong>${hijab() ? 'الحجاب' : 'الشعر'}</strong>${esc(headSummary())}</div><div><strong>المكياج</strong>${esc(byId(makeupPresets, state.makeup).name + ' · ' + state.strength)}</div></div><details class="reference-export"><summary>تنزيل ملخص الاختيارات</summary><p>لوحة مرجعية تجمع صورك الأصلية والقطع والألوان، وملف JSON بالتفاصيل. ليست صورة مولدة.</p><div class="beauty-tools"><button id="download" class="secondary">تنزيل لوحة الاختيارات PNG</button><button id="export-json" class="secondary">تنزيل التفاصيل JSON</button></div></details>`;
+  const ready = state.photo && state.bodyPhoto && chosenItems().length > 0;
+  const generated = imageResults.outfit?.signature === imageSignature('outfit');
+  const badge = generated
+    ? 'المعاينة جاهزة'
+    : imageResults.outfit
+      ? 'تتوفر معاينة محفوظة'
+      : ready
+        ? 'الإطلالة جاهزة للتجربة'
+        : 'أضيفي قطع الإطلالة';
+  return `<div class="review-heading"><h2>المظهر العام</h2><span class="beauty-badge ${ready ? 'ready' : ''}"><span aria-hidden="true">✦</span> إشارة الجمال · ${badge}</span></div>${generationPanel('outfit')}<div class="review"><div><strong>الملابس</strong>${esc(outfitNames())}</div><div><strong>${hijab() ? 'الحجاب' : 'الشعر'}</strong>${esc(headSummary())}</div><div><strong>المكياج</strong>${esc(byId(makeupPresets, state.makeup).name + ' · ' + state.strength)}</div></div><details class="reference-export"><summary>تنزيل ملخص الاختيارات</summary><p>لوحة مرجعية تجمع صورك الأصلية والقطع والألوان، وملف JSON بالتفاصيل.</p><div class="beauty-tools"><button id="download" class="secondary">تنزيل لوحة الاختيارات PNG</button><button id="export-json" class="secondary">تنزيل التفاصيل JSON</button></div></details>`;
 }
 
 // ------------------------------------------------------------------ AI image generation
@@ -341,10 +398,15 @@ function generationPanel(mode) {
         ? 'جرّبي اللفة على صورتك'
         : 'جرّبي التسريحة على صورتك';
   const sent = mode === 'hair' ? 'صورة الوجه' : 'صورة الجسم والوجه وصور القطع المختارة';
+  const generatedImage = result ? `<img src="${esc(result.url)}" alt="نتيجة مولدة بالذكاء الاصطناعي">` : '';
+  const comparison = result?.beforeUrl ? imageComparison(
+    `<img src="${esc(result.beforeUrl)}" alt="الصورة المرجعية قبل التوليد">`, generatedImage,
+    { outfit: mode === 'outfit' },
+  ) : result ? `<div class="generated-image">${generatedImage}</div>` : '';
   const output = result
-    ? `<p class="result-note">${current ? '✓ آخر نتيجة لهذه الاختيارات' : 'نتيجة سابقة؛ تغيرت الاختيارات أو الصور. أعيدي التوليد لتطبيقها.'}</p><img class="generated-image" src="${result.url}" alt="نتيجة مولدة بالذكاء الاصطناعي"><p><a class="secondary button-link" href="${result.url}" download>تنزيل الصورة المولدة</a></p>`
+    ? `<p class="result-note">${current ? 'آخر نتيجة لهذه الاختيارات' : 'صورة من تجربة سابقة. ولّدي صورة جديدة لتطبيق اختياراتك الحالية.'}</p>${comparison}<p><a class="secondary button-link" href="${esc(result.url)}" download>تنزيل الصورة المولدة</a></p>`
     : '';
-  return `<div class="feature-status generation-panel"><strong>${title}</strong><p>تُرسل ${sent} إلى Cloudflare لتعديلها بالذكاء الاصطناعي. قد تختلف الملامح وتفاصيل الملابس؛ راجعي النتيجة.</p><label class="consent-row"><input type="checkbox" id="image-consent" ${consent[mode] ? 'checked' : ''}> أوافق على إرسال هذه الصور إلى Cloudflare لهذه التجربة.</label><p><button id="generate-${mode}" class="primary" ${imageBusy ? 'disabled' : ''}>${imageBusy ? '<span class="spinner"></span> جارٍ التوليد…' : action}</button></p><p id="generation-status" role="status">${esc(generationMessage)}</p>${output}</div>`;
+  return `<div class="feature-status generation-panel"><strong>${title}</strong><p>تُرسل ${sent} إلى Cloudflare لتعديلها بالذكاء الاصطناعي. تُحفظ الصورة المرجعية والنتيجة في حسابك للمقارنة. قد تتغيّر الملامح وتفاصيل الملابس.</p><label class="consent-row"><input type="checkbox" id="image-consent" ${consent[mode] ? 'checked' : ''}> أوافق على إرسال هذه الصور إلى Cloudflare لهذه التجربة.</label><p><button id="generate-${mode}" class="primary" ${imageBusy ? 'disabled' : ''}>${imageBusy ? '<span class="spinner"></span> جارٍ التوليد…' : action}</button></p><p id="generation-status" role="status">${esc(generationMessage)}</p>${output}</div>`;
 }
 
 /** Downscales a reference to the 480px the image engine accepts. */
@@ -387,7 +449,8 @@ async function garmentBoard(items) {
 async function runGeneration(mode) {
   if (imageBusy) return;
   if (!consent[mode]) return toast('وافقي على إرسال الصور إلى Cloudflare أولاً.');
-  if (!state.photo || (mode === 'outfit' && !state.bodyPhoto)) return toast('أضيفي صور الملف أولاً.');
+  if (!state.photo || (mode === 'outfit' && !state.bodyPhoto))
+    return toast('صور الحساب لم تُحمّل بعد. أعيدي تحميل الصفحة إذا استمرّ التأخير.');
   if (mode === 'outfit' && !state.itemIds.length) return toast('اختاري قطع الملابس أولاً من خطوة «الملابس».');
   const signature = imageSignature(mode);
   const requestUser = userId;
@@ -410,17 +473,16 @@ async function runGeneration(mode) {
     });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || 'تعذر التوليد.');
-    if (requestUser !== userId) return;
+    if (requestUser !== userId || eventId !== (eventInfo?.id || null)) return;
+    imageResults[mode] = { url: data.url, beforeUrl: data.beforeUrl, signature };
     if (signature === imageSignature(mode)) {
-      imageResults[mode] = { url: data.url, signature };
       generationMessage = 'الصورة جاهزة ومحفوظة في حسابك.';
     } else {
       generationMessage = 'اكتمل توليد الاختيارات السابقة وحُفظ في حسابك. أعيدي التوليد للاختيارات الحالية.';
-      imageResults[mode] = { url: data.url, signature };
     }
     toast(generationMessage);
   } catch (e) {
-    if (requestUser === userId) {
+    if (requestUser === userId && eventId === (eventInfo?.id || null)) {
       generationMessage = e.message;
       toast(e.message);
     }
@@ -441,26 +503,16 @@ function bindStep() {
   $$('[data-step]').forEach((button) => (button.onclick = () => go(Number(button.dataset.step))));
 
   // Profile
-  $$('[data-hijab-choice]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        const wantsHijab = button.dataset.hijabChoice === 'hijab';
-        if (wantsHijab === hijab()) return;
-        window.dispatchEvent(
-          new CustomEvent('sab-set-profile', {
-            detail: wantsHijab ? { hijabStyle: 'hijab', modesty: 'modest' } : { hijabStyle: 'none' },
-          }),
-        );
-      }),
-  );
-  $('#photo-input')?.addEventListener('change', (e) => loadUpload(e, 'photo'));
-  $('#body-input')?.addEventListener('change', (e) => loadUpload(e, 'bodyPhoto'));
-  $('#save-photos')?.addEventListener('click', () => {
-    if (!state.photo || !state.bodyPhoto) return toast('أضيفي صورة الوجه وصورة الجسم أولاً.');
-    window.dispatchEvent(
-      new CustomEvent('sab-save-photos', { detail: { face: state.photo, body: state.bodyPhoto } }),
-    );
-  });
+  if (state.step === 0 && !hasSavedPhotos) {
+    for (const [key, { id }] of Object.entries(photoFields)) {
+      bindImageUpload(id, (file) => loadUpload(file, key));
+      showImageUpload(id, { src: state[key], status: photoUploads[key] });
+      $(`#${id}-choose`).disabled = savingPhotos;
+    }
+  }
+  $('#save-photos')?.addEventListener('click', saveNewPhotos);
+  $('#setup-complete')?.addEventListener('click', () => $('#home').click());
+  $('#account-preferences')?.addEventListener('click', () => $('#account-button').click());
   $('#analyze-features')?.addEventListener('click', () => runAnalysis(true));
   const bodyCanvas = $('#body-canvas');
   if (bodyCanvas && poseCanvas) {
@@ -475,13 +527,10 @@ function bindStep() {
     modestOnly = e.target.checked;
     render();
   });
-  $$('[data-category]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        categoryFilter = button.dataset.category;
-        render();
-      }),
-  );
+  $('#category-filter')?.addEventListener('change', (e) => {
+    categoryFilter = e.target.value;
+    render();
+  });
   $$('[data-outfit]').forEach(
     (button) =>
       (button.onclick = () => {
@@ -491,14 +540,8 @@ function bindStep() {
   );
 
   // Hair / hijab
-  $$('[data-hair]').forEach((button) => (button.onclick = () => setLook({ hair: button.dataset.hair })));
-  $$('[data-color]').forEach((button) => (button.onclick = () => setLook({ color: button.dataset.color })));
-  $$('[data-hijab-wrap]').forEach(
-    (button) => (button.onclick = () => setLook({ hijabWrap: button.dataset.hijabWrap })),
-  );
-  $$('[data-hijab-color]').forEach(
-    (button) => (button.onclick = () => setLook({ hijabColor: button.dataset.hijabColor })),
-  );
+  $('#head-style')?.addEventListener('change', (e) => setLook({ [hijab() ? 'hijabWrap' : 'hair']: e.target.value }));
+  $('#head-color')?.addEventListener('change', (e) => setLook({ [hijab() ? 'hijabColor' : 'color']: e.target.value }));
   $('#try-hair')?.addEventListener('click', () => {
     hairPreviewWanted = true;
     runHairPreview();
@@ -508,13 +551,11 @@ function bindStep() {
   );
 
   // Makeup
-  $$('[data-makeup]').forEach(
-    (button) =>
-      (button.onclick = () => {
-        const [blush, eye, lip] = byId(makeupPresets, button.dataset.makeup).colors;
-        setLook({ makeup: button.dataset.makeup, blush, eye, lip });
-      }),
-  );
+  $('#makeup-preset')?.addEventListener('change', (e) => {
+    const makeup = e.target.value;
+    const [blush, eye, lip] = byId(makeupPresets, makeup).colors;
+    setLook({ makeup, blush, eye, lip });
+  });
   $$('[data-makeup-color]').forEach(
     (input) => (input.onchange = () => setLook({ [input.dataset.makeupColor]: input.value })),
   );
@@ -537,9 +578,9 @@ function bindStep() {
 }
 
 function go(step) {
-  if (loading) return;
-  if (step > 0 && (!state.photo || !state.bodyPhoto))
-    return toast('أضيفي صورة الوجه وصورة الجسم أولاً لنبدأ الإطلالة.');
+  if (!eventInfo) return;
+  if (step > 1 && (!state.photo || !state.bodyPhoto))
+    return toast('نستعيد صور حسابك المحفوظة. حاولي بعد لحظات.');
   state.step = step;
   render();
   $('.panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -565,30 +606,67 @@ function toggleOutfit(id) {
   state.itemIds.push(id);
 }
 
-async function loadUpload(event, key) {
-  const file = event.target.files[0];
-  if (!file) return;
-  loading = true;
-  $('#next').disabled = true;
+async function loadUpload(file, key) {
+  if (savingPhotos || hasSavedPhotos) return;
+  const status = { pending: true };
+  photoUploads[key] = status;
+  const { guidance } = photoFields[key];
+  render();
   try {
-    state[key] = await fileToPngDataUrl(file);
-    state.analysis = null;
-    state.photoRevision = null;
-    poseCanvas = null;
-    analysisMessage = '';
-    photosDirty = true;
-    photoVersion++;
-    makeupPreviewWanted = hairPreviewWanted = false;
-    toast(
-      state.photo && state.bodyPhoto
-        ? 'تمت إضافة الصورة. احفظي الصورتين ليبدأ تحليل السمات.'
-        : 'تمت إضافة الصورة.',
-    );
+    const { src, quality } = await prepareImageUpload(file);
+    if (photoUploads[key] !== status) return;
+    state[key] = src;
+    status.quality = quality;
+    render();
+    status.subject = await checkPhotoSubject(key, src);
   } catch (e) {
-    toast(e.message);
-    event.target.value = '';
+    status.message = e.message + ' ' + guidance;
   } finally {
-    loading = false;
+    if (photoUploads[key] === status) {
+      status.pending = false;
+      if (state.step === 0) render();
+    }
+  }
+}
+
+async function checkPhotoSubject(key, src) {
+  try {
+    if (key === 'photo') {
+      const { analyzeFaceFeatures } = await import('./beauty.js');
+      const face = await analyzeFaceFeatures(src);
+      return face.shape === 'unknown'
+        ? { label: 'زاوية الوجه تحتاج تعديلاً', tip: 'انظري إلى الكاميرا مباشرة وأبقي الرأس مستقيماً.' }
+        : { label: 'وجه واحد من الأمام', accepted: true };
+    }
+    const { analyzeBody } = await import('./body-analysis.js');
+    const { summary } = await analyzeBody(src);
+    return summary.fullBodyVisible && summary.pose === 'upright'
+      ? { label: 'المعالم الأساسية ظاهرة في وضعية الوقوف', accepted: true }
+      : { label: 'وضعية الجسم أو إطاره يحتاجان تعديلاً', tip: photoFields[key].guidance };
+  } catch (error) {
+    return {
+      label: 'تعذر التحقق',
+      tip: /وجه|وجوه|الجسم|أشخاص/.test(error.message) ? error.message : photoFields[key].guidance,
+    };
+  }
+}
+
+function accountRequest(name, data) {
+  return new Promise((resolve, reject) => {
+    window.dispatchEvent(new CustomEvent(name, { detail: { ...data, resolve, reject } }));
+  });
+}
+
+async function saveNewPhotos() {
+  if (savingPhotos || hasSavedPhotos || !photosReadyToSave()) return;
+  savingPhotos = true;
+  render();
+  try {
+    await accountRequest('sab-save-photos', { face: state.photo, body: state.bodyPhoto });
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    savingPhotos = false;
     render();
   }
 }
@@ -600,13 +678,15 @@ async function loadUpload(event, key) {
  * Runs automatically once per saved photo pair, and on demand from the "re-analyse" button.
  */
 async function runAnalysis(manual = false) {
-  if (analysing || !state.photo || !state.bodyPhoto || !state.photoRevision || photosDirty) return;
+  if (analysing || !hasSavedPhotos || !state.photo || !state.bodyPhoto || !state.photoRevision) return;
   const { photo: face, bodyPhoto: body, photoRevision: revision } = state;
-  analysedRevisions.add(revision);
+  const owner = userId;
+  attemptedRevision = revision;
   analysing = true;
   analysisMessage = '';
   if (state.step === 0) render();
   let result = null;
+  let canvas = null;
   let faceResult = { shape: 'unknown', lengthToWidth: null, jawToCheek: null, foreheadToJaw: null };
   let bodyResult = { balance: 'unknown', vertical: 'unknown', shoulderToHip: null, legToTorso: null };
   const problems = [];
@@ -616,7 +696,7 @@ async function runAnalysis(manual = false) {
       const analysed = await analyzeBody(body);
       result = analysed.summary;
       bodyResult = analysed.summary.appearance;
-      poseCanvas = analysed.canvas;
+      canvas = analysed.canvas;
     } catch (e) {
       problems.push(/الجسم|أشخاص/.test(e.message) ? e.message : 'تعذر فحص صورة الجسم.');
     }
@@ -626,27 +706,29 @@ async function runAnalysis(manual = false) {
     } catch (e) {
       problems.push(/وجه|وجوه/.test(e.message) ? e.message : 'تعذر تحليل صورة الوجه.');
     }
-    if (face !== state.photo || body !== state.bodyPhoto || revision !== state.photoRevision) return;
+    if (userId !== owner || revision !== state.photoRevision) return;
+    poseCanvas = canvas;
     analysisMessage = problems.join(' ');
-    window.dispatchEvent(
-      new CustomEvent('sab-save-analysis', {
-        detail: {
-          photoRevision: revision,
-          result,
-          features: { version: 1, face: faceResult, body: bodyResult },
-          silent: !manual,
-        },
-      }),
-    );
+    await accountRequest('sab-save-analysis', {
+      photoRevision: revision,
+      result,
+      features: { version: 1, face: faceResult, body: bodyResult },
+      silent: !manual,
+    });
+  } catch (error) {
+    if (userId === owner) {
+      analysisMessage = error.message;
+      toast(error.message);
+    }
   } finally {
     analysing = false;
     if (state.step === 0) render();
+    if (owner !== userId) maybeAutoAnalyse();
   }
 }
 
 function maybeAutoAnalyse() {
-  const done = state.analysis?.features && state.analysis?.model;
-  if (!done && state.photoRevision && !photosDirty && !analysedRevisions.has(state.photoRevision))
+  if (!state.analysis?.features && state.photoRevision && attemptedRevision !== state.photoRevision)
     runAnalysis();
 }
 
@@ -666,6 +748,7 @@ async function runMakeupPreview() {
       strength: state.strength,
     });
     if (epoch !== previewEpoch) return;
+    $('#makeup-comparison').hidden = false;
     const canvas = $('#makeup-canvas');
     canvas.width = result.canvas.width;
     canvas.height = result.canvas.height;
@@ -805,8 +888,8 @@ async function downloadBoard() {
 
 // ------------------------------------------------------------------ events from the other modules
 
-$('#next').onclick = () => go(Math.min(stepLabels().length - 1, state.step + 1));
-$('#back').onclick = () => go(Math.max(0, state.step - 1));
+$('#next').onclick = () => go(Math.min(stepLabels().length, state.step + 1));
+$('#back').onclick = () => go(Math.max(1, state.step - 1));
 
 window.addEventListener('sab-notify', (e) => toast(e.detail));
 
@@ -815,8 +898,19 @@ window.addEventListener('sab-user-state', (e) => {
   const nextId = user?.id || null;
   const wasHijab = hijab();
   profile = user?.profile || null;
+  hasSavedPhotos = !!(user?.hasFace && user?.hasBody);
   if (nextId !== userId) {
     userId = nextId;
+    eventInfo = null;
+    catalog = [];
+    delete photoUploads.photo;
+    delete photoUploads.bodyPhoto;
+    attemptedRevision = null;
+    savingPhotos = false;
+    poseCanvas = null;
+    analysisMessage = '';
+    makeupPreviewWanted = hairPreviewWanted = false;
+    Object.assign(state, defaultLook(), { step: 0, photo: null, bodyPhoto: null, analysis: null, photoRevision: null });
     modestOnly = prefersModest(profile);
     imageResults.hair = imageResults.outfit = null;
     consent.hair = consent.outfit = false;
@@ -832,14 +926,14 @@ window.addEventListener('sab-user-state', (e) => {
 const savedAnalysis = (analysis) => (analysis?.model || analysis?.features ? analysis : null);
 
 window.addEventListener('sab-photos-saved', (e) => {
-  photosDirty = false;
+  delete photoUploads.photo;
+  delete photoUploads.bodyPhoto;
+  photoVersion++;
   state.photoRevision = e.detail.photoRevision;
   state.analysis = null;
 });
 
 window.addEventListener('sab-analysis-state', (e) => {
-  // While unsaved photos are on screen, the account's saved analysis does not describe them.
-  if (photosDirty) return;
   state.analysis = savedAnalysis(e.detail.analysis);
   state.photoRevision = e.detail.photoRevision || null;
   if (state.step === 0) render();
@@ -847,35 +941,17 @@ window.addEventListener('sab-analysis-state', (e) => {
 });
 
 window.addEventListener('sab-account-photos', (e) => {
+  delete photoUploads.photo;
+  delete photoUploads.bodyPhoto;
   makeupPreviewWanted = hairPreviewWanted = false;
   state.photo = e.detail.face || null;
   state.bodyPhoto = e.detail.body || null;
   state.analysis = savedAnalysis(e.detail.analysis);
   state.photoRevision = e.detail.photoRevision || null;
-  photosDirty = false;
   photoVersion++;
   poseCanvas = null;
-  if (!eventInfo) state.step = 0;
-  else if (state.step === 0 && state.photo && state.bodyPhoto) state.step = 1;
   render();
   maybeAutoAnalyse();
-});
-
-window.addEventListener('sab-account-cleared', () => {
-  eventInfo = null;
-  catalog = [];
-  profile = null;
-  poseCanvas = null;
-  photosDirty = false;
-  analysisMessage = '';
-  Object.assign(state, defaultLook(), {
-    step: 0,
-    photo: null,
-    bodyPhoto: null,
-    analysis: null,
-    photoRevision: null,
-  });
-  render();
 });
 
 window.addEventListener('sab-catalog', (e) => {
@@ -893,12 +969,11 @@ window.addEventListener('sab-start-event', async (e) => {
     return item && matchesSource(item, eventInfo.source);
   });
   categoryFilter = 'all';
-  state.step = state.photo && state.bodyPhoto ? 1 : 0;
+  state.step = 1;
   imageResults.hair = imageResults.outfit = null;
   generationMessage = '';
   lastLookJson = JSON.stringify(lookData()); // opening an occasion is not a change to save
   render();
-  if (state.step === 0) toast('أكملي صورتَي الملف قبل متابعة معاينات الإطلالة.');
 
   // Restore the latest generated images of this occasion.
   const eventId = eventInfo.id;
@@ -910,7 +985,8 @@ window.addEventListener('sab-start-event', async (e) => {
     if (eventInfo?.id !== eventId || userId !== requestUser) return;
     for (const mode of ['hair', 'outfit']) {
       const item = images.find((image) => image.mode === mode);
-      if (item && !imageResults[mode]) imageResults[mode] = { url: item.url, signature: null };
+      if (item && !imageResults[mode])
+        imageResults[mode] = { url: item.url, beforeUrl: item.beforeUrl, signature: null };
     }
     render();
   } catch {
@@ -918,10 +994,14 @@ window.addEventListener('sab-start-event', async (e) => {
   }
 });
 
+window.addEventListener('sab-leave-event', () => {
+  eventInfo = null;
+});
+
 window.addEventListener('sab-apply-outfit', (e) => {
   state.itemIds = [];
   e.detail.forEach(toggleOutfit);
-  state.step = state.photo && state.bodyPhoto ? 1 : 0;
+  state.step = 1;
   render();
 });
 

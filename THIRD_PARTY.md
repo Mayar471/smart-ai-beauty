@@ -1,5 +1,21 @@
 # مكونات الطرف الثالث
 
+## Readex Pro
+
+- خط الواجهة العربي واللاتيني محمّل محلياً من Google Fonts. أُرفق ترخيص SIL Open Font License 1.1 في `public/assets/edition/Readex-OFL.txt`.
+
+## صور الواجهة
+
+صُمّمت الصورتان التاليتان للمشروع باستخدام أداة توليد الصور المدمجة، وحُفظتا بصيغة WebP للعرض المحلي.
+
+- `public/assets/edition/terracotta-portrait.webp`
+
+  > Use case: photorealistic-natural. Asset type: hero photograph for a premium Arabic fashion styling website, strictly a photograph with no typography. Landscape 3:2 with a strong fashion-magazine composition. An adult Arab woman with a rich burgundy hijab and sculptural dark plum, modest tailored long-sleeve outfit stands in a refined clay-colored architectural studio with one large arch. Capture from upper thighs to above head, keep face and full head comfortably inside the center safe area for modest mobile crops. Shaped warm sun grazes the terracotta walls from above, deep shadow toward the edges, natural confident gaze, rich genuine linen and silk texture, off-camera editorial posing, slight independent magazine film grain. Tawny clay, oxblood and antique blush palette, moody yet luminous, intentional side light, distinct fashion piece, beautiful depth. No text, graphics, logo, frames or watermark.
+
+- `public/assets/edition/styling-details.webp`
+
+  > Use case: photorealistic-natural. Asset type: horizontal editorial still life for a premium Arabic personal-fashion styling website, intended as a short image strip or editorial side panel. Capture a top-down angled closeup of a draped silk scarf, vintage polished brass earrings, a folded burgundy jacket sleeve and a slender oval mirror on warm cream travertine. Cast one beautiful diffuse diagonal shadow, natural high-end studio lighting. Material detail with crinkled wine satin, terracotta, warm biscuit and honey brass. Compose a dense, calm grouping mainly in the center that survives multiple aspect-ratio crops. Modern luxury fashion editorial. No humans, writing, labels, logo or watermark.
+
 ## MediaPipe Tasks Vision
 
 - الحزمة: `@mediapipe/tasks-vision`، الإصدار المثبت `1.1.1`.

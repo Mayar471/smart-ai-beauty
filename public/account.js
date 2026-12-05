@@ -4,11 +4,11 @@ import { faceLabels, bodyLabels } from './appearance-features.js';
 import { $, esc, api, notify, blobToDataUrl } from './ui.js';
 
 let user = null;
-let pendingPhotos = null; // photos chosen before signing in; saved right after authentication
 let registering = true;
 
 const dialog = document.createElement('dialog');
 dialog.id = 'account-dialog';
+dialog.setAttribute('aria-labelledby', 'account-title');
 document.body.append(dialog);
 
 const measurements = [
@@ -22,7 +22,7 @@ const measurements = [
 function broadcast() {
   $('#profile-name').textContent = user ? `أهلاً، ${user.name}` : 'أهلاً بكِ';
   $('.avatar').textContent = user ? user.name[0] : '♡';
-  $('#account-button').textContent = user ? 'حسابي وتفضيلاتي' : 'إنشاء حساب / دخول';
+  $('#account-button').textContent = user ? 'إعدادات الحساب' : 'إنشاء حساب / دخول';
   window.dispatchEvent(new CustomEvent('sab-user-state', { detail: user }));
   window.dispatchEvent(
     new CustomEvent('sab-analysis-state', {
@@ -39,11 +39,7 @@ const select = (id, label, options, value) =>
 function profileForm() {
   const p = user.profile;
   return `
-    <fieldset class="segmented" id="profile-hijab">
-      <legend>أسلوب الإطلالة</legend>
-      <label><input type="radio" name="hijabStyle" value="hijab" ${p.hijabStyle === 'hijab' ? 'checked' : ''}><span>إطلالة بالحجاب</span></label>
-      <label><input type="radio" name="hijabStyle" value="none" ${p.hijabStyle === 'hijab' ? '' : 'checked'}><span>دون حجاب</span></label>
-    </fieldset>
+    ${select('profile-hijab', 'أسلوب الإطلالة', { none: 'إطلالة دون حجاب', hijab: 'إطلالة بالحجاب' }, p.hijabStyle || 'none')}
     ${select('profile-modesty', 'تفضيل الملابس', { standard: 'حسب الاختيارات', modest: 'طويلة وواسعة ومحتشمة' }, p.modesty || 'standard')}
     <label>أسلوبك المفضل<input id="profile-style" maxlength="200" placeholder="كلاسيكي، بسيط…" value="${esc(p.style || '')}"></label>
     <label>الألوان المفضلة<input id="profile-colors" maxlength="200" placeholder="وردي، زيتوني…" value="${esc(p.favoriteColors || '')}"></label>
@@ -71,10 +67,7 @@ function signInForm() {
     ? `<label>الاسم<input id="account-name" autocomplete="given-name" maxlength="60" required></label>`
     : '';
   const hijabQuestion = registering
-    ? `<fieldset class="segmented"><legend>هل ترتدين الحجاب؟ <small>(يخصّص الخطوات والاقتراحات، ويمكن تغييره لاحقاً)</small></legend>
-        <label><input type="radio" name="account-hijab" value="yes"><span>نعم، إطلالة بالحجاب</span></label>
-        <label><input type="radio" name="account-hijab" value="no" checked><span>لا</span></label>
-      </fieldset>`
+    ? select('account-hijab', 'أسلوب الإطلالة', { no: 'إطلالة دون حجاب', yes: 'إطلالة بالحجاب' }, 'no')
     : '';
   return `${registerOnly}
     <label>البريد الإلكتروني<input id="account-email" type="email" autocomplete="email" maxlength="254" required></label>
@@ -83,14 +76,17 @@ function signInForm() {
 }
 
 function render() {
-  const title = user ? 'ملف إطلالتك' : registering ? 'إنشاء حسابك' : 'مرحباً بعودتك';
+  const title = user ? 'حسابي' : registering ? 'إنشاء حسابك' : 'مرحباً بعودتك';
   const intro = user
     ? 'تفضيلاتك ترافق اقتراحات الإطلالة والمستشارة.'
-    : 'حسابك يحفظ صورك ومناسباتك وخزانتك على هذا الجهاز.';
+    : registering
+      ? 'بعد إنشاء الحساب، ستضيفين صورتي الوجه والجسم مرة واحدة لتخصيص الاقتراحات.'
+      : 'سجّلي الدخول لفتح مناسباتك وخزانتك.';
+  dialog.dataset.mode = user ? 'profile' : 'auth';
   dialog.innerHTML = `
     <button class="account-close close" aria-label="إغلاق">×</button>
-    <span class="eyebrow">YOUR BEAUTY PROFILE</span>
-    <h2>${title}</h2><p>${intro}</p>
+    <span class="edition-mark" aria-hidden="true">✦</span>
+    <h2 id="account-title">${title}</h2><p>${intro}</p>
     <form id="account-form">
       ${user ? profileForm() : signInForm()}
       <p id="account-message" role="alert"></p>
@@ -114,7 +110,7 @@ async function submit(event) {
   try {
     if (user) {
       const input = {
-        hijabStyle: $('[name="hijabStyle"]:checked', dialog).value,
+        hijabStyle: $('#profile-hijab').value,
         modesty: $('#profile-modesty').value,
         faceShape: $('#profile-faceShape').value,
         bodyBalance: $('#profile-bodyBalance').value,
@@ -132,18 +128,12 @@ async function submit(event) {
     const input = { email: $('#account-email').value, password: $('#account-password').value };
     if (registering) {
       input.name = $('#account-name').value;
-      input.hijab = $('[name="account-hijab"]:checked', dialog).value === 'yes';
+      input.hijab = $('#account-hijab').value === 'yes';
     }
     user = (await api(registering ? '/api/register' : '/api/login', input)).user;
     broadcast();
     dialog.close();
-    if (pendingPhotos) await savePhotos(pendingPhotos);
-    else await restorePhotos();
-    notify(
-      user.hasFace && user.hasBody
-        ? `أهلاً ${user.name}، صورك جاهزة.`
-        : 'حسابك جاهز. أضيفي صورتَي الوجه والجسم من «ملفك» ثم احفظيهما.',
-    );
+    if (user.hasFace && user.hasBody) await restorePhotos();
   } catch (error) {
     if (dialog.open && $('#account-message')) $('#account-message').textContent = error.message;
     else notify(error.message);
@@ -159,86 +149,64 @@ async function logout() {
     return notify(error.message);
   }
   user = null;
-  pendingPhotos = null;
   dialog.close();
   broadcast();
   window.dispatchEvent(new CustomEvent('sab-account-cleared'));
   notify('تم تسجيل الخروج.');
 }
 
-function open() {
+function open(mode) {
+  if (!user && (mode === 'register' || mode === 'login')) registering = mode === 'register';
   render();
   if (!dialog.open) dialog.showModal();
 }
 
 /** Loads the saved profile photos back into the editor after sign-in or reload. */
 async function restorePhotos() {
-  const photos = {};
-  for (const [key, flag] of [
-    ['face', 'hasFace'],
-    ['body', 'hasBody'],
-  ]) {
-    if (!user[flag]) continue;
+  if (!user?.hasFace || !user.hasBody) return;
+  const owner = user.id;
+  const [face, body] = await Promise.all(['face', 'body'].map(async (key) => {
     const response = await fetch('/api/photo/' + key);
     if (!response.ok) throw Error('تعذرت استعادة الصور المحفوظة.');
-    photos[key] = await blobToDataUrl(await response.blob());
-  }
+    return blobToDataUrl(await response.blob());
+  }));
+  if (user?.id !== owner) return;
   window.dispatchEvent(
     new CustomEvent('sab-account-photos', {
-      detail: { ...photos, analysis: user.analysis, photoRevision: user.photoRevision },
+      detail: { face, body, analysis: user.analysis, photoRevision: user.photoRevision },
     }),
   );
 }
 
-async function savePhotos(photos) {
-  if (!user) {
-    pendingPhotos = photos;
-    notify('أنشئي حساباً أو سجّلي الدخول لحفظ الصورتين.');
-    return open();
-  }
-  user = (await api('/api/photos', photos)).user;
-  pendingPhotos = null;
+async function savePhotos({ face, body }) {
+  if (!user) throw Error('سجّلي الدخول لإكمال إعداد حسابك.');
+  const owner = user.id;
+  const { user: saved } = await api('/api/photos', { face, body });
+  if (user?.id !== owner) return;
+  user = saved;
   window.dispatchEvent(
     new CustomEvent('sab-photos-saved', { detail: { photoRevision: user.photoRevision } }),
   );
   broadcast();
-  notify('حُفظت الصورتان في حسابك. نحلل السمات الآن…');
 }
 
 /** Saves the locally extracted pose check and appearance features, in that order. */
 async function saveAnalysis({ photoRevision, result, features, silent }) {
   if (!user) return;
-  try {
-    if (result) user = (await api('/api/analysis', { photoRevision, result })).user;
-    if (features) user = (await api('/api/features', { photoRevision, features })).user;
-    broadcast();
-    if (!silent) notify('تم تحديث تحليل السمات.');
-    else notify('اكتمل تحليل السمات وأصبح جزءاً من اقتراحاتك.');
-  } catch (error) {
-    notify(error.message);
-  }
+  const owner = user.id;
+  if (result) await api('/api/analysis', { photoRevision, result });
+  if (user?.id !== owner) return;
+  const { user: saved } = await api('/api/features', { photoRevision, features });
+  if (user?.id !== owner) return;
+  user = saved;
+  broadcast();
+  notify(silent ? 'اكتمل تحليل السمات وأصبح جزءاً من اقتراحاتك.' : 'تم تحديث تحليل السمات.');
 }
 
-window.addEventListener('sab-open-account', open);
-window.addEventListener('sab-save-photos', (e) =>
-  savePhotos(e.detail).catch((error) => notify(error.message)),
-);
-window.addEventListener('sab-save-analysis', (e) => saveAnalysis(e.detail));
-window.addEventListener('sab-set-profile', async (e) => {
-  if (!user) return open();
-  try {
-    user = (await api('/api/profile', e.detail)).user;
-    broadcast();
-    notify(
-      user.profile.hijabStyle === 'hijab'
-        ? 'تم التخصيص: ستظهر لفات الحجاب والإطلالات المحتشمة.'
-        : 'تم التخصيص: ستظهر التسريحات وكل القطع.',
-    );
-  } catch (error) {
-    notify(error.message);
-  }
-});
-$('#account-button').onclick = open;
+window.addEventListener('sab-open-account', ({ detail }) => open(detail));
+window.addEventListener('sab-save-photos', ({ detail }) => savePhotos(detail).then(detail.resolve, detail.reject));
+window.addEventListener('sab-save-analysis', ({ detail }) => saveAnalysis(detail).then(detail.resolve, detail.reject));
+$('#account-button').onclick = () => open();
 
 broadcast();
 api('/api/me')

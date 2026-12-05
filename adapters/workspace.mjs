@@ -21,6 +21,16 @@ const hexColor = /^#[a-fA-F0-9]{6}$/;
 /** Fields whose change makes a previous recommendation stale. */
 const recommendationInputs = ['type', 'date', 'setting', 'style', 'preference', 'source'];
 
+export function sameRecommendationContext(previous, current) {
+  return (
+    !!previous &&
+    recommendationInputs.every((key) => previous[key] === current[key]) &&
+    previous.location.name === current.location.name &&
+    previous.location.latitude === current.location.latitude &&
+    previous.location.longitude === current.location.longitude
+  );
+}
+
 /** Per-account wardrobe and occasions. Every query is scoped by the owning user id. */
 export class Workspace {
   constructor(db) {
@@ -171,11 +181,7 @@ export class Workspace {
     const data = this.validate(input);
     const old = id ? this.event(user, id) : null;
     const now = new Date().toISOString();
-    const sameContext =
-      !!old &&
-      recommendationInputs.every((key) => old[key] === data[key]) &&
-      old.location.latitude === data.location.latitude &&
-      old.location.longitude === data.location.longitude;
+    const sameContext = sameRecommendationContext(old, data);
     const event = {
       ...data,
       id: old?.id || randomUUID(),
