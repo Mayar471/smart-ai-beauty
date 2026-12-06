@@ -5,6 +5,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { Accounts } from './adapters/accounts.mjs';
 import { AppError } from './adapters/errors.mjs';
 import { RateLimiter } from './adapters/limits.mjs';
@@ -632,9 +633,20 @@ function loadPrivateEnv(name) {
   }
 }
 
+async function loadExampleAiEnv() {
+  try {
+    const values = parseEnv(await readFile(new URL('./.env.example', import.meta.url), 'utf8'));
+    for (const name of ['GEMINI_API_KEY', 'GEMINI_MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']) {
+      if (process.env[name] === undefined && values[name]?.trim()) process.env[name] = values[name].trim();
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error('Could not read .env.example.');
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // Secrets live outside the repository, in runtime/*.env (see .env.example).
   for (const name of ['.env', 'gemini.env', 'cloudflare.env']) loadPrivateEnv(name);
+  await loadExampleAiEnv();
   const port = Number(process.env.PORT) || 3000;
   createServer().listen(port, '127.0.0.1', () =>
     console.log(`Smart AI Beauty ${VERSION}: http://127.0.0.1:${port}`),

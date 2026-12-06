@@ -34,6 +34,7 @@
   --wine-deep: #2d1724;
   --rose-light: #f0c4c0;
   --shadow-card: 0 16px 42px #502d3110;
+  font-size: 112.5%;
 }
 
 body {
@@ -208,7 +209,7 @@ button, input, select, textarea {
   max-width: 36ch;
   margin: 0;
   color: var(--muted);
-  font-size: clamp(1rem, 1.48vw, 1.19rem);
+  font-size: clamp(1rem, 1.6vw, 1.19rem);
   line-height: 1.95;
 }
 

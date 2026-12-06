@@ -511,6 +511,17 @@ window.addEventListener('pagehide', flushLook);
 
 // ------------------------------------------------------------------ wardrobe
 
+const wardrobeNames = {
+  dress: ['فستان', 'عباءة', 'جلابية'],
+  'shirt, blouse': ['بلوزة', 'قميص', 'تي شيرت', 'تونيك'],
+  pants: ['بنطال', 'جينز', 'بنطال واسع'],
+  skirt: ['تنورة', 'تنورة ماكسي'],
+  outerwear: ['بليزر', 'جاكيت', 'معطف', 'كارديغان'],
+  shoes: ['حذاء رياضي', 'حذاء رسمي', 'صندل', 'بوت'],
+  bag: ['حقيبة يد', 'حقيبة كتف', 'كلاتش'],
+  accessory: ['وشاح', 'حزام', 'عقد', 'أقراط'],
+};
+
 function wardrobe() {
   leaveEvent();
   show('wardrobe');
@@ -524,7 +535,14 @@ function wardrobe() {
       <div class="form-grid">
         ${imageUploadCard({ id: 'wardrobe-image', label: 'صورة القطعة', guidance: imageGuidance })}
         <div>
-          <label>اسم القطعة<input id="wardrobe-name" maxlength="100" placeholder="بليزر أسود، حذاء بيج…" required></label>
+          <label>اسم القطعة<select id="wardrobe-name" required>
+            <option value="" selected disabled>اختاري اسم القطعة</option>
+            ${Object.entries(garmentCategories).map(([category, label]) => `<optgroup label="${esc(label)}">${wardrobeNames[category]
+              .map((name) => `<option value="${esc(name)}" data-category="${esc(category)}">${esc(name)}</option>`)
+              .join('')}</optgroup>`).join('')}
+            <option value="custom">اسم مخصّص…</option>
+          </select></label>
+          <label id="wardrobe-custom-label" hidden>الاسم المخصّص<input id="wardrobe-custom-name" maxlength="100" disabled></label>
           <label>نوع القطعة<select id="wardrobe-category">${Object.entries(garmentCategories)
             .map(([key, label]) => `<option value="${key}">${label}</option>`)
             .join('')}</select></label>
@@ -533,7 +551,7 @@ function wardrobe() {
       </div>
       <label class="consent-row"><input id="wardrobe-modest" type="checkbox" ${hijab ? 'checked' : ''}> قطعة محتشمة تناسب الحجاب (طويلة، واسعة، غير شفافة)</label>
       <fieldset><legend>مناسبات تناسبها (اختياري)</legend><div class="occasion-tags">${occasionTypes.map((type) => `<label><input type="checkbox" name="wardrobe-occasion" value="${type}">${type}</label>`).join('')}</div></fieldset>
-      <p class="form-help">الاقتراحات تعتمد على وصفك ونوع القطعة، فاكتبي اسماً ولوناً دقيقين.</p>
+      <p class="form-help">اختاري الاسم الأقرب للقطعة أو أدخلي اسمًا مخصّصًا، وحدّدي لونها لتخصيص الاقتراحات.</p>
       <p id="wardrobe-error" role="alert"></p>
       <button class="primary" id="save-wardrobe">حفظ القطعة في خزانتي</button>
     </form>
@@ -551,6 +569,17 @@ function wardrobe() {
   $('#wardrobe-back').onclick = dashboard;
 
   const form = $('#wardrobe-form');
+  const nameChoice = $('#wardrobe-name', form);
+  const customName = $('#wardrobe-custom-name', form);
+  const categoryChoice = $('#wardrobe-category', form);
+  nameChoice.onchange = () => {
+    const custom = nameChoice.value === 'custom';
+    $('#wardrobe-custom-label', form).hidden = !custom;
+    customName.disabled = !custom;
+    customName.required = custom;
+    const category = nameChoice.selectedOptions[0]?.dataset.category;
+    if (category) categoryChoice.value = category;
+  };
   let image = null;
   let uploadEpoch = 0;
   bindImageUpload('wardrobe-image', async (file) => {
@@ -588,8 +617,8 @@ function wardrobe() {
     try {
       const { item } = await api('/api/wardrobe', {
         modest: $('#wardrobe-modest').checked,
-        name: $('#wardrobe-name').value,
-        category: $('#wardrobe-category').value,
+        name: nameChoice.value === 'custom' ? customName.value : nameChoice.value,
+        category: categoryChoice.value,
         color: $('#wardrobe-color').value,
         occasions: $$('[name="wardrobe-occasion"]:checked').map((input) => input.value),
         image,
